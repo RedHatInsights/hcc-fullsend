@@ -70,9 +70,6 @@ defaults:
           env:
             runner:
               GITHUB_SIGNED_COMMITS: "true"
-    allowed_remote_resources:
-      - https://raw.githubusercontent.com/fullsend-ai/fullsend/
-      - https://raw.githubusercontent.com/fullsend-ai/agents/
     inference:
       project: firefly-868139
       region: global
