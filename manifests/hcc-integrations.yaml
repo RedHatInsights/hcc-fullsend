@@ -211,6 +211,12 @@ github:
               query: 'labels = "repo:RedHatInsights/pdf-generator" AND statusCategory != Done ORDER BY updated DESC'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-454305476
+        trace_context:
+          installation_id: cddd50abf5d13606e7cadfc5456ed90a
+          signing_key:
+            secret: FULLSEND_TRACE_SIGNING_KEY
+          verification_keys:
+            active: qB2xFBuzSITsfVivYmLXvOL85d7pxe4ul/gc8tON1EY=
     - name: RedHatInsights/scheduler
       config:
         tracker:
