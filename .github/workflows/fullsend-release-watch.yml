@@ -1,0 +1,284 @@
+# For each manifest in manifests/, bumps the fullsend_ref pin to the latest
+# fullsend release, checks the bumped manifest with `fullsend repos install
+# --dry-run`, and opens one pull request per manifest, so that the team owning
+# a manifest reviews its own. The manifests are the source of truth for
+# `fullsend repos install`, so merge the PR first, then upgrade the
+# repositories (see the header of manifests/hcc-integrations.yaml).
+#
+# The dry-run writes nothing. When it fails the PR is a draft: a breaking change
+# in the configuration is fixed by pushing a commit to the PR branch.
+#
+# An open bump PR is handled when a newer release comes out: if it already
+# bumps to the latest release, the manifest is skipped; if it bumps to an older
+# one and nobody pushed to its branch, it is bumped again in place (new release,
+# new dry-run, same branch and PR); if a person pushed commits, the branch is
+# left alone and the PR gets one comment that a newer release is out. The
+# workflow's commit carries a `Release-Watch-Tag` trailer in its message, which
+# is how a person's commit on top of it is told from the workflow's own.
+#
+# Needs the `fullsend-release-watch` environment (deployment branches: the
+# default branch only) with RELEASE_WATCH_APP_CLIENT_ID and
+# RELEASE_WATCH_APP_PRIVATE_KEY of a GitHub App installed on this repo and on
+# the repositories the manifests list.
+# Scheduled runs stay off until RELEASE_WATCH_ENABLED is set; manual runs
+# default to dry_run, which opens no PR and prints the report in the summary.
+name: fullsend release watch
+
+on:
+  schedule:
+    - cron: "0 13 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Check the bump and print the PR description in the run summary; open no PR"
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  # The latest release, and the manifests to bump, one matrix leg each: those
+  # that do not pin it yet and have no open bump PR, or whose open bump PR bumps
+  # to an older release and has no commit of a person.
+  poll:
+    if: github.event_name == 'workflow_dispatch' || vars.RELEASE_WATCH_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: write
+    outputs:
+      tag: ${{ steps.manifests.outputs.tag }}
+      matrix: ${{ steps.manifests.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Fork PRs are ignored: anyone can open one from a branch with this name.
+      - name: List the manifests to bump
+        id: manifests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
+        run: |
+          latest=$(gh release view --repo fullsend-ai/fullsend --json tagName --jq .tagName)
+          matrix='[]'
+          for f in manifests/*.yaml manifests/*.yml; do
+            [[ -f "${f}" ]] || continue
+            # A manifest that already pins the latest release has nothing to bump.
+            pins=$(yq '[.github.fullsend_ref, .gitlab.fullsend_ref] | map(select(. != null)) | .[]' "${f}")
+            if [[ -n "${pins}" && -z "$(grep -vxF "${latest}" <<< "${pins}")" ]]; then
+              echo "${f}: already pins ${latest}"
+              continue
+            fi
+            name=$(basename "${f}")
+            branch="fullsend/manifests-bump-${name%.*}"
+            head_oid=''
+            pr=$(gh pr list --repo "${GITHUB_REPOSITORY}" --head "${branch}" --state open \
+              --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')
+            if [[ -z "${pr}" ]]; then
+              # A PR closed without merging is a decision: do not propose the
+              # same release again.
+              declined=$(gh pr list --repo "${GITHUB_REPOSITORY}" --head "${branch}" --state closed \
+                --json isCrossRepository,mergedAt,title \
+                --jq "[.[] | select((.isCrossRepository | not) and .mergedAt == null and (.title | contains(\"to ${latest} in \")))] | length")
+              if [[ "${declined}" -gt 0 ]]; then
+                echo "${f}: the PR for ${latest} was closed without merging, not proposed again"
+                continue
+              fi
+            else
+              info=$(gh pr view "${pr}" --repo "${GITHUB_REPOSITORY}" --json headRefOid,title,comments)
+              head_oid=$(jq -r .headRefOid <<< "${info}")
+              # The release the PR bumps to is in its title.
+              pinned=''
+              if [[ "$(jq -r .title <<< "${info}")" =~ \ to\ (v[0-9.]+)\ in\  ]]; then pinned="${BASH_REMATCH[1]}"; fi
+              if [[ "${pinned}" == "${latest}" ]]; then
+                echo "${f}: PR #${pr} already bumps to ${latest}"
+                continue
+              fi
+              # The workflow's own commit carries the trailer; a commit of a
+              # person on top of it does not.
+              if ! gh api "repos/${GITHUB_REPOSITORY}/commits/${head_oid}" --jq .commit.message | grep -F 'Release-Watch-Tag: ' > /dev/null; then
+                notice="<!-- release-watch:newer:${latest} -->"
+                if [[ "${DRY_RUN}" == true ]]; then
+                  echo "${f}: dry run, no comment on PR #${pr}"
+                elif [[ "$(jq --arg m "${notice}" 'any(.comments[].body; contains($m))' <<< "${info}")" != true ]]; then
+                  gh pr comment "${pr}" --repo "${GITHUB_REPOSITORY}" \
+                    --body "${notice}fullsend ${latest} is out, and this PR bumps to ${pinned:-an older release}. Commits were pushed to its branch, so it was not refreshed: rebase or edit it, or close it to get a new proposal."
+                fi
+                echo "${f}: PR #${pr} has commits of a person, not refreshed"
+                continue
+              fi
+              echo "${f}: PR #${pr} bumps to ${pinned}, refreshed to ${latest}"
+            fi
+            matrix=$(jq -c --arg m "${f}" --arg b "${branch}" --arg p "${pr}" --arg h "${head_oid:-}" '. + [{manifest: $m, branch: $b, pr: $p, head: $h}]' <<< "${matrix}")
+          done
+          echo "tag=${latest}" >> "${GITHUB_OUTPUT}"
+          echo "matrix=${matrix}" >> "${GITHUB_OUTPUT}"
+
+  bump:
+    name: Bump ${{ matrix.manifest }}
+    needs: poll
+    if: needs.poll.outputs.matrix != '[]'
+    strategy:
+      # One manifest's failure must not stop the others.
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.poll.outputs.matrix) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: fullsend-release-watch
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      # The CLI runs with App tokens, so it is trusted only after the cosign
+      # signature of the release's checksums verifies for exactly this release,
+      # and the archive matches them. A checksum alone would not do: it ships
+      # in the same release.
+      - name: Install the latest fullsend CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.poll.outputs.tag }}
+        run: |
+          dl="${RUNNER_TEMP}/fullsend-release"
+          gh release download "${TAG}" --repo fullsend-ai/fullsend --dir "${dl}" \
+            --pattern 'fullsend_*_linux_amd64.tar.gz' --pattern checksums.txt --pattern checksums.txt.sigstore.json
+          cosign verify-blob "${dl}/checksums.txt" \
+            --bundle "${dl}/checksums.txt.sigstore.json" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity "https://github.com/fullsend-ai/fullsend/.github/workflows/release.yml@refs/tags/${TAG}"
+          archive=$(basename "${dl}"/fullsend_*_linux_amd64.tar.gz)
+          (cd "${dl}" && awk -v a="${archive}" '$2 == a' checksums.txt | sha256sum -c -)
+          mkdir -p "${RUNNER_TEMP}/fullsend"
+          tar -xzf "${dl}/${archive}" -C "${RUNNER_TEMP}/fullsend" fullsend
+          echo "${RUNNER_TEMP}/fullsend" >> "${GITHUB_PATH}"
+
+      - name: Bump the fullsend_ref pins
+        id: bump
+        env:
+          TAG: ${{ needs.poll.outputs.tag }}
+          MANIFEST: ${{ matrix.manifest }}
+        run: |
+          # GitHub and GitLab repositories have their own pin; a manifest has
+          # the one (or both) it uses.
+          for forge in github gitlab; do
+            if [[ -n "$(yq ".${forge}.fullsend_ref // \"\"" "${MANIFEST}")" ]]; then
+              fullsend repos set "${forge}.fullsend_ref" "${TAG}" -f "${MANIFEST}"
+            fi
+          done
+          git diff --quiet || echo "changed=true" >> "${GITHUB_OUTPUT}"
+
+      # Everything below runs only when the manifest changed.
+      # For the dry-run, which writes nothing, so it only reads what the install
+      # would change. With `owner` and no `repositories` the token covers every
+      # repository of the App's installation; without `owner` it would cover
+      # this repo only. If the dry-run fails for a missing permission, the error
+      # names it.
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        if: steps.bump.outputs.changed == 'true'
+        id: dryrun-token
+        with:
+          client-id: ${{ vars.RELEASE_WATCH_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_WATCH_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-contents: read
+          permission-pull-requests: read
+          permission-secrets: read
+          # The action has no input for the actions_variables permission, but it
+          # turns any permission-* input into a permission name (it only warns
+          # "Unexpected input(s)").
+          permission-actions-variables: read
+
+      - name: Dry-run the install of the bumped manifest
+        id: dryrun
+        if: steps.bump.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.dryrun-token.outputs.token }}
+          TAG: ${{ needs.poll.outputs.tag }}
+          MANIFEST: ${{ matrix.manifest }}
+          BRANCH: ${{ matrix.branch }}
+        run: |
+          if out=$(fullsend repos install -f "${MANIFEST}" --dry-run 2>&1); then status=passed; failed=false; else status=FAILED; failed=true; fi
+          {
+            echo "Bumps \`fullsend_ref\` to \`${TAG}\` in \`${MANIFEST}\`."
+            echo
+            echo "The manifest is the source of truth for \`fullsend repos install\`: once this is merged, upgrade the repositories from an up-to-date \`main\` checkout (\`fullsend repos status\`, \`install --dry-run\`, \`install\`) and merge the pull request that install opens in each of them."
+            echo
+            if [[ "${failed}" == true ]]; then
+              echo "**The dry-run install failed, so this is a draft.** A breaking change in the configuration may need an edit of the manifest: push it to this branch (\`${BRANCH}\`), check the output below, then mark the pull request ready and merge it."
+            else
+              echo "The dry-run install passed. It cannot tell a change of behavior from a valid configuration: read the release notes of \`${TAG}\` before merging."
+            fi
+            echo
+            printf '### Dry-run of `fullsend repos install`: %s\n\n````\n%s\n````\n' "${status}" "${out:0:30000}"
+          } > "${RUNNER_TEMP}/body.md"
+          cat "${RUNNER_TEMP}/body.md" >> "${GITHUB_STEP_SUMMARY}"
+          echo "failed=${failed}" >> "${GITHUB_OUTPUT}"
+
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        if: steps.bump.outputs.changed == 'true' && github.event.inputs.dry_run != 'true'
+        id: pr-token
+        with:
+          client-id: ${{ vars.RELEASE_WATCH_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_WATCH_APP_PRIVATE_KEY }}
+          # This repo only: it commits the manifest and opens the PR.
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # Branch, commit and PR with gh and the API. The bump branch is reset to
+      # the commit this run checked out (poll only lets an untouched one
+      # through), so the manifest written to it is the one that was bumped, then
+      # the bumped manifest is written to it with the contents API: one commit,
+      # signed by GitHub for an App token. Its message carries the release in a
+      # trailer, for poll to tell a person's commits from this one.
+      - name: Open or refresh the pull request
+        if: steps.bump.outputs.changed == 'true' && github.event.inputs.dry_run != 'true'
+        env:
+          GH_TOKEN: ${{ steps.pr-token.outputs.token }}
+          MANIFEST: ${{ matrix.manifest }}
+          BRANCH: ${{ matrix.branch }}
+          PR: ${{ matrix.pr }}
+          EXPECTED_HEAD: ${{ matrix.head }}
+          TAG: ${{ needs.poll.outputs.tag }}
+          FAILED: ${{ steps.dryrun.outputs.failed }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          api="repos/${GITHUB_REPOSITORY}"
+          title="chore: bump fullsend_ref to ${TAG} in ${MANIFEST}"
+          base_sha="${GITHUB_SHA}"
+          # Poll saw the branch untouched, and the CLI install and the dry-run
+          # took minutes since: reset it only if nobody pushed meanwhile.
+          if [[ -n "${PR}" && "$(gh api "${api}/git/ref/heads/${BRANCH}" --jq .object.sha)" != "${EXPECTED_HEAD}" ]]; then
+            echo "::warning::${BRANCH} moved since poll looked at it (a person pushed): not refreshed"
+            exit 0
+          fi
+          # Create the branch, or reset it when it is there (an open PR's branch,
+          # or the leftover of a closed one).
+          gh api -X POST "${api}/git/refs" -f ref="refs/heads/${BRANCH}" -f sha="${base_sha}" > /dev/null 2>&1 \
+            || gh api -X PATCH "${api}/git/refs/heads/${BRANCH}" -f sha="${base_sha}" -F force=true > /dev/null
+          # Through a file: a manifest can be larger than one argument may be.
+          base64 -w0 "${MANIFEST}" > "${RUNNER_TEMP}/manifest.b64"
+          gh api -X PUT "${api}/contents/${MANIFEST}" \
+            -f message="${title}"$'\n\n'"Release-Watch-Tag: ${TAG}" -f branch="${BRANCH}" -F content=@"${RUNNER_TEMP}/manifest.b64" \
+            -f sha="$(gh api "${api}/contents/${MANIFEST}?ref=${base_sha}" --jq .sha)" > /dev/null
+          if [[ -n "${PR}" ]]; then
+            gh pr edit "${PR}" --title "${title}" --body-file "${RUNNER_TEMP}/body.md"
+            # The dry-run decides the draft state of a refreshed PR.
+            if [[ "${FAILED}" == true ]]; then gh pr ready "${PR}" --undo || true; else gh pr ready "${PR}" || true; fi
+          else
+            draft=()
+            if [[ "${FAILED}" == true ]]; then draft=(--draft); fi
+            gh pr create --head "${BRANCH}" --base "${DEFAULT_BRANCH}" "${draft[@]}" \
+              --title "${title}" --body-file "${RUNNER_TEMP}/body.md"
+          fi

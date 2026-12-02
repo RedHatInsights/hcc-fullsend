@@ -7,9 +7,9 @@
 # `tracker` is replaced as a whole, not merged, so each entry repeats it.
 #
 # To apply a change, merge it, then from an up-to-date main checkout run:
-#   fullsend repos status -f hcc-integrations.yaml
-#   fullsend repos install -f hcc-integrations.yaml --dry-run
-#   fullsend repos install -f hcc-integrations.yaml
+#   fullsend repos status -f manifests/hcc-integrations.yaml
+#   fullsend repos install -f manifests/hcc-integrations.yaml --dry-run
+#   fullsend repos install -f manifests/hcc-integrations.yaml
 # and merge the PR that install opens in each repository.
 version: 1
 defaults:
