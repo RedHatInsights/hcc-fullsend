@@ -1,4 +1,6 @@
+# Only the admins approve changes to the following paths.
 /.github/CODEOWNERS @RedHatInsights/integrations-admins
+/.github/workflows/fullsend-release-watch.yml @RedHatInsights/integrations-admins
 
 # Each team owns its fullsend manifest.
-/hcc-integrations.yaml @RedHatInsights/integrations-committers
+/manifests/hcc-integrations.yaml @RedHatInsights/integrations-committers
