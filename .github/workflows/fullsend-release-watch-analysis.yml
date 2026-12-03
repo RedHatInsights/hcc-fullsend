@@ -1,0 +1,384 @@
+# Analyses a manifest bump PR (fullsend-release-watch-bump.yml) with a model: what the
+# new fullsend release requires in the manifest, and which new options it offers. The
+# result is a new PR comment, never edited, so each run stays as history.
+#
+# Runs when the PR is opened, reopened or pushed to; a newer push cancels the run in
+# progress. prepare (release notes between the pins, manifest diff, the bump
+# workflow's dry-run comment) -> harness (the agent, through fullsend's reusable
+# dispatch) -> comment on a failure. The agent: .fullsend/agents/fullsend-release-watch.md.
+#
+# Needs this repository installed with fullsend (manifests/hcc-fullsend.yaml) for the
+# FULLSEND_* variables and secrets. No environment, no App key.
+name: fullsend release watch analysis
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ["manifests/**"]
+    types: [opened, synchronize, reopened]
+
+# Shared with the bump workflow: keep equal.
+env:
+  RELEASE_WATCH_TRAILER: Release-Watch-Tag
+  DRYRUN_MARKER: "release-watch:dryrun:head="
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  prepare:
+    # Only the bump PRs of this repo, never a fork. The branch prefix is the bump
+    # workflow's: keep equal.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository
+      && startsWith(github.event.pull_request.head.ref, 'fullsend/manifests-bump-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      skip: ${{ steps.prepare.outputs.skip }}
+      matrix: ${{ steps.prepare.outputs.matrix }}
+      fullsend_version: ${{ steps.fullsend-version.outputs.version }}
+    steps:
+      # Base branch, not the PR: the PR's files are data only.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+
+      - name: Resolve fullsend version
+        id: fullsend-version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The version of the dispatch pin: the `# vX.Y.Z` comment on the
+          # reusable-dispatch.yml@ line, checked against the SHA on that line so that a hand
+          # edit of either fails loudly.
+          set -euo pipefail
+
+          # || true: lets the error below run.
+          line=$(grep -E '^\s*uses: fullsend-ai/fullsend/.github/workflows/reusable-dispatch.yml@' .github/workflows/fullsend-release-watch-analysis.yml || true)
+          version=$(sed -E 's/.*#\s*(\S+)\s*$/\1/' <<< "${line}")
+          if [[ -z "${version}" || "${version}" == "${line}" ]]; then
+            echo "::error::could not resolve fullsend version from the reusable-dispatch.yml@ line" >&2
+            exit 1
+          fi
+          sha=$(sed -E 's/.*reusable-dispatch\.yml@([0-9a-f]{40}).*/\1/' <<< "${line}")
+          release_sha=$(gh api "repos/fullsend-ai/fullsend/commits/${version}" --jq .sha)
+          if [[ "${sha}" != "${release_sha}" ]]; then
+            echo "::error::the reusable-dispatch.yml@ line pins ${sha}, which is not ${version} (${release_sha})" >&2
+            exit 1
+          fi
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+
+      - name: Prepare the analysis
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Builds the dispatch matrix: for each manifest whose pin moved up in the PR, the
+          # release notes between the pins, the manifest diff, and the bump workflow's dry-run
+          # comment. That comment appears seconds after the PR event for the workflow's own
+          # commit, so wait for it; for a person's commit use the latest one, flagged stale.
+          # Only bot comments are read: anyone can comment on a public PR.
+          #
+          # Env: GH_TOKEN, REPO, PR_NUMBER, PR_URL, BASE_SHA, HEAD_SHA, GITHUB_OUTPUT; optional
+          # WAIT_SECONDS (90), POLL_SECONDS (10). Runs in a checkout of BASE_SHA.
+          set -euo pipefail
+
+          # True when version $1 is newer than $2.
+          ver_gt() {
+            [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" == "$1" ]]
+          }
+
+          # Only stable vX.Y.Z: ver_gt uses sort -V, which mis-ranks other tags.
+          check_stable() {
+            if ! [[ "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::$1 is not a stable fullsend release tag (vX.Y.Z)${2:+ ($2)}" >&2
+              exit 1
+            fi
+          }
+
+          # Appends a multi-line output (value on stdin) with a random delimiter.
+          output_multiline() {
+            local delim
+            delim="OUT_$(openssl rand -hex 8)"
+            {
+              echo "$1<<${delim}"
+              cat
+              echo "${delim}"
+            } >> "${GITHUB_OUTPUT}"
+          }
+
+          # True when commit $2 of repo $1 carries the bump workflow's trailer. No grep -q: gh
+          # fails on a closed pipe.
+          is_workflow_commit() {
+            gh api "repos/$1/commits/$2" --jq .commit.message | grep -F "${RELEASE_WATCH_TRAILER}: " > /dev/null
+          }
+
+          # One pin per line, for the github and gitlab forges the manifest has.
+          manifest_pins() {
+            yq '[.github.fullsend_ref, .gitlab.fullsend_ref] | map(select(. != null)) | .[]' -
+          }
+
+          # The notes go into the dispatch matrix, a job output with size limits (bytes).
+          MAX_NOTES_BYTES=40000
+          NOTES_DIR="$(mktemp -d)"
+
+          # All stable releases with their notes, fetched once. Captured first: set -e ignores
+          # a failing process substitution.
+          fetch_releases() {
+            all_releases="$(mktemp)"
+            gh api --paginate 'repos/fullsend-ai/fullsend/releases?per_page=100' \
+              --jq '[.[] | select(.draft == false and .prerelease == false) | {tag_name, body}]' | jq -s 'add' > "${all_releases}"
+            # Only vX.Y.Z tags (see check_stable).
+            release_tags=$(jq -r '.[].tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))' "${all_releases}" | sort -V)
+            mkdir -p "${NOTES_DIR}"
+          }
+
+          # Bug fixes, refactoring and "others" rarely need a decision, so those sections are
+          # dropped, except breaking changes (`!` before the colon, in any type), which are kept
+          # under their heading.
+          filter_body() {
+            awk '
+              /^#+ / {
+                drop = ($0 ~ /^#+ (Bug Fixes|Refactoring|Others)[[:space:]]*$/)
+                head = $0
+                shown = 0
+              }
+              !drop { print; next }
+              /^[*-] .*[)a-z]!: / {
+                if (!shown) { print head; shown = 1 }
+                print
+              }
+            '
+          }
+
+          # Agents release notes: one `* type(scope): title by @user in <URL>` per PR. All are
+          # kept (`!` marks a breaking change), shortened to `(fullsend-ai/agents#N)`; the
+          # surrounding lines and the `What's Changed` heading are dropped.
+          filter_agents_body() {
+            awk '
+              /^#+ / { drop = ($0 ~ /^#+ New Contributors[[:space:]]*$/) }
+              /^#+ What.s Changed[[:space:]]*$/ || /^Synced with / || /^\*\*Full Changelog\*\*/ || /^[[:space:]]*$/ { next }
+              !drop { print }
+            ' | sed -E 's~ by @[^ ]+ in https://github\.com/fullsend-ai/agents/pull/([0-9]+)$~ (fullsend-ai/agents#\1)~'
+          }
+
+          # Writes the notes of the releases after $1 up to $2 to ${NOTES_DIR}/$1_$2.md, from
+          # ${all_releases} and ${release_tags} (see fetch_releases).
+          collect_notes() {
+            local from="$1" to="$2" tags=() agents_tags=() bodies agents_dir agents_body raw link agents_bytes cap notes_file t a i
+            # Stable releases after the pin up to the target, oldest first.
+            while read -r t; do
+              if [[ -n "${t}" ]] && ver_gt "${t}" "${from}" && ! ver_gt "${t}" "${to}"; then
+                tags+=("${t}")
+              fi
+            done <<< "${release_tags}"
+            if [[ ${#tags[@]} -eq 0 ]]; then
+              echo "::error::no stable release found after ${from} up to ${to}" >&2
+              exit 1
+            fi
+
+            # Each release since v0.52.0 links its fullsend-ai/agents release, whose notes are
+            # collected too. Only stable tags are followed (the trailing-character guard rejects
+            # v1.2.3-rc.1).
+            agents_link='https://github\.com/fullsend-ai/agents/releases/tag/v[0-9]+\.[0-9]+\.[0-9]+([^0-9A-Za-z.-]|$)'
+            bodies="$(mktemp -d)" agents_dir="$(mktemp -d)"
+            for i in "${!tags[@]}"; do
+              raw=$(jq -r --arg t "${tags[i]}" '.[] | select(.tag_name == $t) | .body // ""' "${all_releases}")
+              filter_body <<< "${raw}" > "${bodies}/${i}"
+              agents_tags[i]=""
+              link=$(grep -oE "${agents_link}" <<< "${raw}" | head -1 || true)
+              [[ "${link}" =~ /(v[0-9]+\.[0-9]+\.[0-9]+) ]] && agents_tags[i]="${BASH_REMATCH[1]}"
+              if [[ -n "${agents_tags[i]}" ]]; then
+                if ! agents_body=$(gh api "repos/fullsend-ai/agents/releases/tags/${agents_tags[i]}" --jq '.body // ""'); then
+                  echo "::error::could not read the fullsend-ai/agents ${agents_tags[i]} release that fullsend ${tags[i]} links to" >&2
+                  exit 1
+                fi
+                filter_agents_body <<< "${agents_body}" > "${agents_dir}/${i}"
+              fi
+            done
+
+            # The agents notes are never cut (a cut could drop a breaking change): their bytes come
+            # off the budget first. The fullsend notes split the rest evenly, 500 bytes at least
+            # each; a longer release is cut.
+            agents_bytes=$(find "${agents_dir}" -type f -exec cat {} + | wc -c)
+            cap=$(( (MAX_NOTES_BYTES - agents_bytes) / ${#tags[@]} ))
+            (( cap >= 500 )) || cap=500
+
+            notes_file="${NOTES_DIR}/${from}_${to}.md"
+            : > "${notes_file}"
+            for i in "${!tags[@]}"; do
+              t="${tags[i]}" a="${agents_tags[i]}"
+              {
+                printf '## %s (https://github.com/fullsend-ai/fullsend/releases/tag/%s)\n\n' "${t}" "${t}"
+                if [[ $(wc -c < "${bodies}/${i}") -gt ${cap} ]]; then
+                  # iconv drops a UTF-8 sequence cut in half, but exits 1 if it ends the input: || true.
+                  head -c "${cap}" "${bodies}/${i}" | iconv -c -f UTF-8 -t UTF-8 || true
+                  printf '\n\n_(release notes truncated)_'
+                else
+                  cat "${bodies}/${i}"
+                fi
+                printf '\n\n'
+                if [[ -n "${a}" ]]; then
+                  printf '### fullsend-ai/agents %s (https://github.com/fullsend-ai/agents/releases/tag/%s)\n\n' "${a}" "${a}"
+                  cat "${agents_dir}/${i}"
+                  printf '\n'
+                fi
+              } >> "${notes_file}"
+            done
+          }
+
+          : "${GH_TOKEN:?}" "${REPO:?}" "${PR_NUMBER:?}" "${PR_URL:?}" "${BASE_SHA:?}" "${HEAD_SHA:?}" "${GITHUB_OUTPUT:?}"
+          WAIT_SECONDS="${WAIT_SECONDS:-90}"
+          POLL_SECONDS="${POLL_SECONDS:-10}"
+          MAX_DRY_RUN_CHARS=30000
+          work="$(mktemp -d)"
+
+          # The PR's changes are read from the merge base. BASE_SHA is the base branch tip when
+          # the PR was opened or last force-pushed, which can be ahead of the merge base: a diff
+          # from it shows what the base branch gained since as removed by the PR.
+          merge_base=$(gh api "repos/${REPO}/compare/${BASE_SHA}...${HEAD_SHA}" --jq .merge_base_commit.sha)
+          git fetch -q --no-tags --depth=1 origin "${merge_base}" "${HEAD_SHA}"
+
+          # The pin of manifest $2 at commit $1, or nothing.
+          pin_at() {
+            git show "$1:$2" 2> /dev/null | manifest_pins 2> /dev/null | head -n 1 || true
+          }
+
+          legs="${work}/legs"
+          : > "${legs}"
+          while read -r f; do
+            [[ "${f}" =~ \.ya?ml$ ]] || continue
+            from=$(pin_at "${merge_base}" "${f}")
+            to=$(pin_at "${HEAD_SHA}" "${f}")
+            [[ -n "${from}" && -n "${to}" ]] || { echo "${f}: no pin before or after, not analysed"; continue; }
+            check_stable "${from}" "pin of ${f} before the PR"
+            check_stable "${to}" "pin of ${f} in the PR"
+            if ! ver_gt "${to}" "${from}"; then
+              echo "${f}: ${from} -> ${to} is not a bump, not analysed"
+              continue
+            fi
+            printf '%s\t%s\t%s\n' "${f}" "${from}" "${to}" >> "${legs}"
+          done < <(git diff --name-only "${merge_base}" "${HEAD_SHA}" -- manifests/)
+
+          if [[ ! -s "${legs}" ]]; then
+            echo "skip=true" >> "${GITHUB_OUTPUT}"
+            echo "Skipping: no manifest pin moved up in this pull request"
+            exit 0
+          fi
+
+          # The latest bot dry-run comment: its head sha, then its body. @json keeps each body
+          # whole: gh prints raw text otherwise.
+          latest_dry_run() {
+            gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" --paginate \
+              --jq ".[] | select(.user.type == \"Bot\" and (.body | contains(\"${DRYRUN_MARKER}\"))) | .body | @json" \
+              | jq -rs "if length == 0 then empty else (last | (capture(\"${DRYRUN_MARKER}(?<h>[0-9a-f]+)\").h), .) end"
+          }
+
+          workflow_commit=false
+          if is_workflow_commit "${REPO}" "${HEAD_SHA}"; then
+            workflow_commit=true
+          fi
+
+          dry_run="" dry_run_head=""
+          waited=0
+          while true; do
+            found=$(latest_dry_run || true)
+            if [[ -n "${found}" ]]; then
+              dry_run_head=$(head -n 1 <<< "${found}")
+              dry_run=$(tail -n +2 <<< "${found}")
+            fi
+            # Fresh, or nothing more to wait for.
+            if [[ "${dry_run_head}" == "${HEAD_SHA}" || "${workflow_commit}" != true || ${waited} -ge ${WAIT_SECONDS} ]]; then
+              break
+            fi
+            sleep "${POLL_SECONDS}"
+            waited=$((waited + POLL_SECONDS))
+          done
+          dry_run_stale=false
+          if [[ -n "${dry_run}" && "${dry_run_head}" != "${HEAD_SHA}" ]]; then
+            dry_run_stale=true
+          fi
+          printf '%s' "${dry_run:0:${MAX_DRY_RUN_CHARS}}" > "${work}/dry-run.txt"
+
+          fetch_releases
+          entries="${work}/entries"
+          : > "${entries}"
+          while IFS=$'\t' read -r f from to; do
+            collect_notes "${from}" "${to}"
+            git diff "${merge_base}" "${HEAD_SHA}" -- "${f}" > "${work}/manifest.diff"
+            # status_repo and status_number put each PR in its own concurrency group of the
+            # dispatch: without them every bump PR shares one group, and the run of one PR
+            # cancels the run of another. They also turn on fullsend's status comments, which
+            # manifests/hcc-fullsend.yaml disables.
+            jq -c -n --arg tag "${to}" --arg from_ref "${from}" --arg manifest "${f}" \
+              --arg repo "${REPO}" --arg head_sha "${HEAD_SHA}" --argjson stale "${dry_run_stale}" \
+              --argjson pr "${PR_NUMBER}" --arg url "${PR_URL}" \
+              --rawfile notes "${NOTES_DIR}/${from}_${to}.md" \
+              --rawfile diff "${work}/manifest.diff" --rawfile dry_run "${work}/dry-run.txt" \
+              '{agent: "fullsend-release-watch", source_repo: $repo, role: "review",
+                status_repo: $repo, status_number: ($pr | tostring),
+                event_payload: {tag: $tag, from_ref: $from_ref, manifest: $manifest, manifest_diff: $diff,
+                  release_body: $notes, dry_run: $dry_run, dry_run_stale: $stale, head_sha: $head_sha,
+                  pull_request: {number: $pr, html_url: $url}}}' >> "${entries}"
+          done < "${legs}"
+
+          echo "skip=false" >> "${GITHUB_OUTPUT}"
+          jq -c -s '{include: .}' "${entries}" | output_multiline matrix
+          echo "Analysing $(wc -l < "${legs}") manifest(s) of pull request #${PR_NUMBER}"
+
+  harness:
+    name: Harness
+    needs: prepare
+    if: needs.prepare.outputs.skip == 'false'
+    # The caller must grant every permission reusable-dispatch.yml declares.
+    permissions:
+      actions: write
+      contents: write
+      id-token: write
+      issues: write
+      packages: read
+      pull-requests: write
+    # The CLI version must match the pin below.
+    uses: fullsend-ai/fullsend/.github/workflows/reusable-dispatch.yml@d11de3ea0dde5aa652110b6716c19e000c426df7  # v0.57.1
+    with:
+      matrix: ${{ needs.prepare.outputs.matrix }}
+      mint_url: ${{ vars.FULLSEND_MINT_URL }}
+      gcp_region: ${{ vars.FULLSEND_GCP_REGION }}
+      fullsend_version: ${{ needs.prepare.outputs.fullsend_version }}
+    secrets:
+      FULLSEND_GCP_WIF_PROVIDER: ${{ secrets.FULLSEND_GCP_WIF_PROVIDER }}
+      FULLSEND_GCP_PROJECT_ID: ${{ secrets.FULLSEND_GCP_PROJECT_ID }}
+      OTEL_EXPORTER_OTLP_TRACES_HEADERS: ${{ secrets.OTEL_EXPORTER_OTLP_TRACES_HEADERS }}
+      OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.OTEL_EXPORTER_OTLP_HEADERS }}
+
+  # A cancelled run is not a failure: a newer push replaces it.
+  failed:
+    name: Comment that the analysis failed
+    needs: [prepare, harness]
+    if: always() && (needs.prepare.result == 'failure' || needs.harness.result == 'failure')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Comment on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh pr comment "${PR_NUMBER}" --repo "${GITHUB_REPOSITORY}" \
+            --body "The automated release analysis failed (${RUN_URL}). Read the release notes of the new fullsend release before merging."
