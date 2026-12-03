@@ -1,0 +1,179 @@
+# Applies a manifest to its repositories: `fullsend repos install` on each repository the
+# manifest lists, which opens (or updates) the pull request in that repository, and then, unless
+# switched off, the update of the fullsend files that install does not manage (the pins in
+# hand-written workflows, the base pins of local agent harnesses).
+#
+# Runs when a change to manifests/ is merged to the default branch, which includes the bump PRs
+# of fullsend-release-watch-bump.yml: merge the manifest, the repositories follow. On a push,
+# only the repositories whose own entry, the defaults or the fullsend_ref pin changed are
+# installed. A manual run installs every repository of a manifest, or of the repos input.
+#
+# Each repository is a matrix leg with a token of its own, limited to that repository. The CLI
+# is the release the manifest pins, verified with cosign, so install and manifest agree.
+#
+# Install writes repository variables and secrets before the pull request in the repository is
+# merged. Two things it cannot do from here fail the leg and are printed in the run summary:
+#   - a first install of a repository with Jira polling needs a Jira token (do that one by hand);
+#   - install may write into the manifest (the trace signing keys of a first install): commit
+#     the diff the summary shows.
+#
+# Needs the `fullsend-upgrade` environment (deployment branches: the default branch only) with
+# UPGRADE_APP_CLIENT_ID and UPGRADE_APP_PRIVATE_KEY of a GitHub App installed on the repositories
+# the manifests list, with write access to contents, pull requests, workflows, secrets and
+# variables. Do not also store the key as a repository secret: any branch workflow can read those.
+name: fullsend upgrade
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - manifests/**
+  workflow_dispatch:
+    inputs:
+      manifest:
+        description: "Manifest to apply, such as manifests/hcc-integrations.yaml (empty: all)"
+        type: string
+        default: ""
+      repos:
+        description: "Only these repositories, owner/name separated by commas (empty: all of the manifest)"
+        type: string
+        default: ""
+      update_unmanaged:
+        description: "Also update the fullsend files that install does not manage (workflow pins, harness pins)"
+        type: boolean
+        default: true
+      dry_run:
+        description: "Run `repos install --dry-run` and print the non-managed edits; write nothing"
+        type: boolean
+        default: false
+
+permissions: {}
+
+# One run at a time: install must not run twice at once on a repository. A run queued behind
+# a running one is replaced by a newer one: after two merges in quick succession, run this
+# workflow by hand for the manifest of the replaced one.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The history of the push, to tell what it changed in the manifests.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: List the repositories to install
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          INPUT_MANIFEST: ${{ github.event.inputs.manifest }}
+          INPUT_REPOS: ${{ github.event.inputs.repos }}
+        run: .github/scripts/fullsend-upgrade/plan.sh
+
+  upgrade:
+    name: Install ${{ matrix.repo }}
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]'
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Holds UPGRADE_APP_CLIENT_ID and UPGRADE_APP_PRIVATE_KEY; deployment branches: the default
+    # branch only.
+    environment: fullsend-upgrade
+    permissions:
+      contents: read
+    env:
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.dry_run == 'true' }}
+      # A push has no inputs: the non-managed files are updated unless a manual run says no.
+      UPDATE_UNMANAGED: ${{ github.event_name == 'push' || github.event.inputs.update_unmanaged == 'true' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/install-fullsend-cli
+        with:
+          tag: ${{ matrix.tag }}
+
+      # Limited to the one repository of this leg. If install fails for a missing permission,
+      # the error names it.
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: token
+        with:
+          client-id: ${{ vars.UPGRADE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.UPGRADE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ matrix.name }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+          permission-secrets: write
+          # Undeclared input: the action only warns, and still requests the permission.
+          permission-actions-variables: write
+
+      - name: Install the repository
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          MANIFEST: ${{ matrix.manifest }}
+          REPO: ${{ matrix.repo }}
+        run: |
+          set -o pipefail
+          args=(-f "${MANIFEST}" "${REPO}")
+          if [[ "${DRY_RUN}" == true ]]; then args+=(--dry-run); fi
+          status=0
+          fullsend repos install "${args[@]}" 2>&1 | tee "${RUNNER_TEMP}/install.log" || status=$?
+          {
+            echo "### \`fullsend repos install\` ${REPO}$([[ "${DRY_RUN}" == true ]] && echo ' (dry run)')"
+            echo
+            printf '````\n%s\n````\n' "$(head -c 30000 "${RUNNER_TEMP}/install.log")"
+          } >> "${GITHUB_STEP_SUMMARY}"
+          # Install records what it generated in the manifest (trace signing keys). The
+          # workflow cannot commit to the default branch: a person does.
+          manifest_diff=$(git diff -- "${MANIFEST}")
+          if [[ -n "${manifest_diff}" ]]; then
+            {
+              echo "### Commit this change to \`${MANIFEST}\`"
+              echo
+              echo "Install wrote it while installing \`${REPO}\`; it is not in the repository yet."
+              echo
+              printf '````diff\n%s\n````\n' "${manifest_diff}"
+            } >> "${GITHUB_STEP_SUMMARY}"
+            echo "::error::install changed ${MANIFEST}: commit the diff of the run summary"
+            status=1
+          fi
+          exit "${status}"
+
+      - name: Check out the repository
+        if: env.UPDATE_UNMANAGED == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ matrix.repo }}
+          token: ${{ steps.token.outputs.token }}
+          path: target
+          persist-credentials: false
+
+      - name: Update the non-managed files
+        if: env.UPDATE_UNMANAGED == 'true'
+        working-directory: target
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          REPO: ${{ matrix.repo }}
+          TAG: ${{ matrix.tag }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          "${GITHUB_WORKSPACE}/.github/scripts/fullsend-upgrade/update-unmanaged.sh"
