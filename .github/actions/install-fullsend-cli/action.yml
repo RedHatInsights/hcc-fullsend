@@ -1,0 +1,33 @@
+name: Install the fullsend CLI
+description: >-
+  Installs the fullsend CLI of one release. The CLI runs with App tokens, so it is trusted only
+  after the cosign signature of the release's checksums verifies for exactly this release, and
+  the archive matches them (a checksum alone ships in the same release).
+inputs:
+  tag:
+    description: The fullsend release to install, such as v0.57.1
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+    - name: Download and verify the release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAG: ${{ inputs.tag }}
+      run: |
+        [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a release tag: ${TAG}"; exit 1; }
+        dl="${RUNNER_TEMP}/fullsend-release"
+        gh release download "${TAG}" --repo fullsend-ai/fullsend --dir "${dl}" \
+          --pattern 'fullsend_*_linux_amd64.tar.gz' --pattern checksums.txt --pattern checksums.txt.sigstore.json
+        cosign verify-blob "${dl}/checksums.txt" \
+          --bundle "${dl}/checksums.txt.sigstore.json" \
+          --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+          --certificate-identity "https://github.com/fullsend-ai/fullsend/.github/workflows/release.yml@refs/tags/${TAG}"
+        archive=$(basename "${dl}"/fullsend_*_linux_amd64.tar.gz)
+        (cd "${dl}" && awk -v a="${archive}" '$2 == a' checksums.txt | sha256sum -c -)
+        mkdir -p "${RUNNER_TEMP}/fullsend"
+        tar -xzf "${dl}/${archive}" -C "${RUNNER_TEMP}/fullsend" fullsend
+        echo "${RUNNER_TEMP}/fullsend" >> "${GITHUB_PATH}"
