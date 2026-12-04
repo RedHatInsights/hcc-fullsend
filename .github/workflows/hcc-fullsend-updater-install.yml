@@ -4,7 +4,7 @@
 # hand-written workflows, the base pins of local agent harnesses).
 #
 # Runs when a change to manifests/ is merged to the default branch, which includes the bump PRs
-# of fullsend-release-watch-bump.yml: merge the manifest, the repositories follow. On a push,
+# of hcc-fullsend-updater-bump.yml: merge the manifest, the repositories follow. On a push,
 # only the repositories whose own entry, the defaults or the fullsend_ref pin changed are
 # installed. A manual run installs every repository of a manifest, or of the repos input.
 #
@@ -22,7 +22,7 @@
 # GitHub App: installed on the repositories the manifests list, with write access to contents,
 # pull requests, workflows, secrets and variables. No other workflow uses this App. Do not also
 # store the key as a repository secret: any branch workflow can read those.
-name: fullsend upgrade
+name: "Install: manifest on its repos"
 
 on:
   push:
@@ -80,9 +80,9 @@ jobs:
           AFTER: ${{ github.sha }}
           INPUT_MANIFEST: ${{ github.event.inputs.manifest }}
           INPUT_REPOS: ${{ github.event.inputs.repos }}
-        run: .github/scripts/fullsend-upgrade/plan.sh
+        run: .github/scripts/hcc-fullsend-updater-install/plan.sh
 
-  upgrade:
+  install:
     name: Install ${{ matrix.repo }}
     needs: plan
     if: needs.plan.outputs.matrix != '[]'
@@ -177,4 +177,4 @@ jobs:
           TAG: ${{ matrix.tag }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          "${GITHUB_WORKSPACE}/.github/scripts/fullsend-upgrade/update-unmanaged.sh"
+          "${GITHUB_WORKSPACE}/.github/scripts/hcc-fullsend-updater-install/update-unmanaged.sh"

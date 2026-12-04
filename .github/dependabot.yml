@@ -5,7 +5,7 @@ updates:
     schedule:
       interval: weekly
     ignore:
-      # The fullsend pin is bumped by the release-watch workflow.
+      # The fullsend pin is bumped by the hcc-fullsend-updater bump workflow.
       - dependency-name: fullsend-ai/fullsend
     commit-message:
       prefix: "chore"

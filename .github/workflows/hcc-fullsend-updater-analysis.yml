@@ -1,15 +1,15 @@
-# Analyses a manifest bump PR (fullsend-release-watch-bump.yml) with a model: what the
+# Analyses a manifest bump PR (hcc-fullsend-updater-bump.yml) with a model: what the
 # new fullsend release requires in the manifest, and which new options it offers. The
 # result is a new PR comment, never edited, so each run stays as history.
 #
 # Runs when the PR is opened, reopened or pushed to; a newer push cancels the run in
 # progress. prepare (release notes between the pins, manifest diff, the bump
 # workflow's dry-run comment) -> harness (the agent, through fullsend's reusable
-# dispatch) -> comment on a failure. The agent: .fullsend/agents/fullsend-release-watch.md.
+# dispatch) -> comment on a failure. The agent: .fullsend/agents/hcc-fullsend-updater.md.
 #
 # Needs this repository installed with fullsend (manifests/hcc-fullsend.yaml) for the
 # FULLSEND_* variables and secrets. No environment, no App key.
-name: fullsend release watch analysis
+name: "Analyze: manifest bump PR"
 
 on:
   pull_request:
@@ -19,8 +19,8 @@ on:
 
 # Shared with the bump workflow: keep equal.
 env:
-  RELEASE_WATCH_TRAILER: Release-Watch-Tag
-  DRYRUN_MARKER: "release-watch:dryrun:head="
+  UPDATER_TRAILER: Hcc-Fullsend-Updater-Tag
+  DRYRUN_MARKER: "hcc-fullsend-updater:dryrun:head="
 
 permissions: {}
 
@@ -62,7 +62,7 @@ jobs:
           set -euo pipefail
 
           # || true: lets the error below run.
-          line=$(grep -E '^\s*uses: fullsend-ai/fullsend/.github/workflows/reusable-dispatch.yml@' .github/workflows/fullsend-release-watch-analysis.yml || true)
+          line=$(grep -E '^\s*uses: fullsend-ai/fullsend/.github/workflows/reusable-dispatch.yml@' .github/workflows/hcc-fullsend-updater-analysis.yml || true)
           version=$(sed -E 's/.*#\s*(\S+)\s*$/\1/' <<< "${line}")
           if [[ -z "${version}" || "${version}" == "${line}" ]]; then
             echo "::error::could not resolve fullsend version from the reusable-dispatch.yml@ line" >&2
@@ -123,7 +123,7 @@ jobs:
           # True when commit $2 of repo $1 carries the bump workflow's trailer. No grep -q: gh
           # fails on a closed pipe.
           is_workflow_commit() {
-            gh api "repos/$1/commits/$2" --jq .commit.message | grep -F "${RELEASE_WATCH_TRAILER}: " > /dev/null
+            gh api "repos/$1/commits/$2" --jq .commit.message | grep -F "${UPDATER_TRAILER}: " > /dev/null
           }
 
           # One pin per line, for the github and gitlab forges the manifest has.
@@ -328,7 +328,7 @@ jobs:
               --argjson pr "${PR_NUMBER}" --arg url "${PR_URL}" \
               --rawfile notes "${NOTES_DIR}/${from}_${to}.md" \
               --rawfile diff "${work}/manifest.diff" --rawfile dry_run "${work}/dry-run.txt" \
-              '{agent: "fullsend-release-watch", source_repo: $repo, role: "review",
+              '{agent: "hcc-fullsend-updater", source_repo: $repo, role: "review",
                 status_repo: $repo, status_number: ($pr | tostring),
                 event_payload: {tag: $tag, from_ref: $from_ref, manifest: $manifest, manifest_diff: $diff,
                   release_body: $notes, dry_run: $dry_run, dry_run_stale: $stale, head_sha: $head_sha,

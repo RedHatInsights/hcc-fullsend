@@ -44,8 +44,8 @@ target_sha=$(gh api "repos/fullsend-ai/fullsend/commits/${TAG}" --jq '.sha')
 
 # --- 0. Find the install pull request ------------------------------------
 # The branch install uses for this release, matched exactly: another fullsend/ branch of this
-# repository is not install's (this repository holds the release-watch bump PRs itself, and an
-# older release's branch may still be open).
+# repository is not install's (this repository holds the hcc-fullsend-updater bump PRs itself,
+# and an older release's branch may still be open).
 BRANCH="fullsend/bump-${TAG}"
 pr=''
 if [[ "${DRY_RUN}" != "true" ]]; then
@@ -58,7 +58,7 @@ fi
 on_exit() {
   local rc=$?
   if [[ ${rc} -ne 0 && -n "${pr}" ]]; then
-    gh pr comment "${pr}" --repo "${REPO}" --body "**This upgrade PR may be incomplete.** The upgrade run failed while it updated the non-managed fullsend files (${RUN_URL}). Check the run before merging, then re-run the workflow." || true
+    gh pr comment "${pr}" --repo "${REPO}" --body "**This install PR may be incomplete.** The install run failed while it updated the non-managed fullsend files (${RUN_URL}). Check the run before merging, then re-run the workflow." || true
   fi
   exit "${rc}"
 }

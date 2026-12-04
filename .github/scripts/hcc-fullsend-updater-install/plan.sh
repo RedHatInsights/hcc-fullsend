@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the matrix of the upgrade workflow: one entry per repository to install.
+# Builds the matrix of the install workflow: one entry per repository to install.
 #
 # On a push, the manifests changed by the push, and in each only the repositories whose
 # effective inputs changed: their own entry, or anything outside the `repos` list (the
@@ -55,7 +55,7 @@ for f in "${manifests[@]}"; do
   [[ "${f}" =~ ${manifest_re} && -f "${f}" ]] || { echo "::error::not a manifest: ${f}"; exit 1; }
   tag=$(yq '.github.fullsend_ref // ""' "${f}")
   if [[ "$(yq '(.gitlab.repos // []) | length' "${f}")" -gt 0 ]]; then
-    echo "::warning::${f}: GitLab repositories are not upgraded by this workflow"
+    echo "::warning::${f}: GitLab repositories are not installed by this workflow"
   fi
   mapfile -t repos < <(yq '(.github.repos // [])[].name' "${f}")
   [[ ${#repos[@]} -gt 0 ]] || { echo "${f}: no GitHub repository"; continue; }
