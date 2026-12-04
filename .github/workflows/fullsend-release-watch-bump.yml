@@ -8,10 +8,14 @@
 # again in place when it bumps to an older one and only this workflow's commit is on
 # its branch, and left alone with one comment when a person pushed.
 #
-# Needs the `fullsend-release-watch` environment (limited to the default branch) with
-# RELEASE_WATCH_APP_CLIENT_ID and RELEASE_WATCH_APP_PRIVATE_KEY of a GitHub App
-# installed on this repo and on the listed repositories. The schedule stays off until
-# RELEASE_WATCH_ENABLED is set; manual runs default to dry_run.
+# Needs two environments, each limited to the default branch and each holding the key
+# of one GitHub App:
+#   - `hcc-fullsend-updater-dryrun`: DRYRUN_APP_CLIENT_ID and DRYRUN_APP_PRIVATE_KEY of
+#     the hcc-fullsend-updater-dryrun App, read-only, installed on the listed repositories;
+#   - `hcc-fullsend-updater-bump`: BUMP_APP_CLIENT_ID and BUMP_APP_PRIVATE_KEY of the
+#     hcc-fullsend-updater-bump App, which writes contents and pull requests, installed
+#     on this repo only.
+# The schedule stays off until RELEASE_WATCH_ENABLED is set; manual runs default to dry_run.
 name: fullsend release watch bump
 
 on:
@@ -117,13 +121,18 @@ jobs:
               fi
               echo "${f}: PR #${pr} bumps to ${pinned}, refreshed to ${latest}"
             fi
-            matrix=$(jq -c --arg m "${f}" --arg b "${branch}" --arg p "${pr}" --arg h "${head_oid:-}" '. + [{manifest: $m, branch: $b, pr: $p, head: $h}]' <<< "${matrix}")
+            # id: the name of the artifact that the dryrun job hands to the pr job.
+            matrix=$(jq -c --arg i "${name%.*}" --arg m "${f}" --arg b "${branch}" --arg p "${pr}" --arg h "${head_oid:-}" '. + [{id: $i, manifest: $m, branch: $b, pr: $p, head: $h}]' <<< "${matrix}")
           done
           echo "tag=${latest}" >> "${GITHUB_OUTPUT}"
           echo "matrix=${matrix}" >> "${GITHUB_OUTPUT}"
 
-  bump:
-    name: Bump ${{ matrix.manifest }}
+  # Bumps the pins and dry-runs the install with the CLI of the new release. Nobody here
+  # has reviewed that release yet, so this job holds the read-only App only. What it
+  # produces (the bumped manifest, the PR description, the dry-run output) goes to the pr
+  # job as an artifact.
+  dryrun:
+    name: Dry-run ${{ matrix.manifest }}
     needs: poll
     if: needs.poll.outputs.matrix != '[]'
     strategy:
@@ -133,7 +142,7 @@ jobs:
         include: ${{ fromJSON(needs.poll.outputs.matrix) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    environment: fullsend-release-watch
+    environment: hcc-fullsend-updater-dryrun
     permissions:
       contents: read
     steps:
@@ -175,7 +184,14 @@ jobs:
               fullsend repos set "${forge}.fullsend_ref" "${TAG}" -f "${MANIFEST}"
             fi
           done
-          git diff --quiet || echo "changed=true" >> "${GITHUB_OUTPUT}"
+          # The files for the pr job.
+          mkdir -p "${RUNNER_TEMP}/result"
+          if git diff --quiet; then
+            echo false > "${RUNNER_TEMP}/result/changed"
+          else
+            echo true > "${RUNNER_TEMP}/result/changed"
+            echo "changed=true" >> "${GITHUB_OUTPUT}"
+          fi
 
       # The rest runs only when the manifest changed. The dry-run token is read-only and
       # covers the whole App installation (`owner` without `repositories`); without `owner`
@@ -184,8 +200,8 @@ jobs:
         if: steps.bump.outputs.changed == 'true'
         id: dryrun-token
         with:
-          client-id: ${{ vars.RELEASE_WATCH_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_WATCH_APP_PRIVATE_KEY }}
+          client-id: ${{ vars.DRYRUN_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DRYRUN_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           permission-contents: read
           permission-pull-requests: read
@@ -194,7 +210,6 @@ jobs:
           permission-actions-variables: read
 
       - name: Dry-run the install of the bumped manifest
-        id: dryrun
         if: steps.bump.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ steps.dryrun-token.outputs.token }}
@@ -216,35 +231,83 @@ jobs:
             else
               echo "The dry-run passed. It cannot tell a change of behavior from a valid configuration: read the analysis before merging."
             fi
-          } > "${RUNNER_TEMP}/body.md"
-          printf '### Dry-run of `fullsend repos install`: %s\n\n````\n%s\n````\n' "${status}" "${out:0:30000}" > "${RUNNER_TEMP}/dryrun.md"
-          cat "${RUNNER_TEMP}/body.md" "${RUNNER_TEMP}/dryrun.md" >> "${GITHUB_STEP_SUMMARY}"
-          echo "failed=${failed}" >> "${GITHUB_OUTPUT}"
+          } > "${RUNNER_TEMP}/result/body.md"
+          printf '### Dry-run of `fullsend repos install`: %s\n\n````\n%s\n````\n' "${status}" "${out:0:30000}" > "${RUNNER_TEMP}/result/dryrun.md"
+          cat "${RUNNER_TEMP}/result/body.md" "${RUNNER_TEMP}/result/dryrun.md" >> "${GITHUB_STEP_SUMMARY}"
+          cp "${MANIFEST}" "${RUNNER_TEMP}/result/manifest.yaml"
+          echo "${failed}" > "${RUNNER_TEMP}/result/failed"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event.inputs.dry_run != 'true'
+        with:
+          name: bump-${{ matrix.id }}
+          path: ${{ runner.temp }}/result/
+          if-no-files-found: error
+          retention-days: 1
+
+  # Opens or refreshes the pull request from the files of the dryrun job. This job holds
+  # the App that can write to this repo, so it runs no CLI, checks out nothing and reads the
+  # artifact as data only.
+  pr:
+    name: Open the PR for ${{ matrix.manifest }}
+    needs: [poll, dryrun]
+    # Not skipped when the dry-run of another manifest failed: a manifest without an
+    # artifact fails at the download.
+    if: >-
+      !cancelled() && needs.poll.result == 'success' && needs.poll.outputs.matrix != '[]'
+      && github.event.inputs.dry_run != 'true'
+    strategy:
+      # One manifest's failure must not stop the others.
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.poll.outputs.matrix) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: hcc-fullsend-updater-bump
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bump-${{ matrix.id }}
+          path: ${{ runner.temp }}/result
+
+      # The artifact comes from a job that ran unreviewed code: only the exact value `true`
+      # counts, anything else is false.
+      - name: Read the result of the dryrun job
+        id: result
+        run: |
+          for name in changed failed; do
+            value=false
+            if [[ "$(cat "${RUNNER_TEMP}/result/${name}" 2> /dev/null)" == true ]]; then value=true; fi
+            echo "${name}=${value}" >> "${GITHUB_OUTPUT}"
+          done
 
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        if: steps.bump.outputs.changed == 'true' && github.event.inputs.dry_run != 'true'
+        if: steps.result.outputs.changed == 'true'
         id: pr-token
         with:
-          client-id: ${{ vars.RELEASE_WATCH_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_WATCH_APP_PRIVATE_KEY }}
+          client-id: ${{ vars.BUMP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BUMP_APP_PRIVATE_KEY }}
           # This repo only: it commits the manifest and opens the PR.
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
           permission-pull-requests: write
 
       # Branch, commit and PR through the API. The bumped manifest becomes one commit on top
-      # of the checked-out commit, signed by GitHub for an App token, with the release in a
-      # trailer; the bump branch is then created at it or moved to it.
+      # of the commit the run started from, signed by GitHub for an App token, with the
+      # release in a trailer; the bump branch is then created at it or moved to it.
       - name: Open or refresh the pull request
-        if: steps.bump.outputs.changed == 'true' && github.event.inputs.dry_run != 'true'
+        if: steps.result.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ steps.pr-token.outputs.token }}
+          # No checkout in this job: tells gh which repository the PR commands are for.
+          GH_REPO: ${{ github.repository }}
           MANIFEST: ${{ matrix.manifest }}
           BRANCH: ${{ matrix.branch }}
           PR: ${{ matrix.pr }}
           EXPECTED_HEAD: ${{ matrix.head }}
           TAG: ${{ needs.poll.outputs.tag }}
-          FAILED: ${{ steps.dryrun.outputs.failed }}
+          FAILED: ${{ steps.result.outputs.failed }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           api="repos/${GITHUB_REPOSITORY}"
@@ -259,7 +322,7 @@ jobs:
           # reset to the base commit first has no commit ahead of the base for a moment, and
           # GitHub closes an open PR in that state.
           # Through a file: a manifest may exceed the argument size limit.
-          base64 -w0 "${MANIFEST}" > "${RUNNER_TEMP}/manifest.b64"
+          base64 -w0 "${RUNNER_TEMP}/result/manifest.yaml" > "${RUNNER_TEMP}/manifest.b64"
           blob=$(gh api -X POST "${api}/git/blobs" -f encoding=base64 -F content=@"${RUNNER_TEMP}/manifest.b64" --jq .sha)
           base_tree=$(gh api "${api}/git/commits/${base_sha}" --jq .tree.sha)
           tree=$(jq -n --arg base_tree "${base_tree}" --arg path "${MANIFEST}" --arg blob "${blob}" \
@@ -274,17 +337,17 @@ jobs:
             || gh api -X PATCH "${api}/git/refs/heads/${BRANCH}" -f sha="${head}" -F force=true > /dev/null
           pr="${PR}"
           if [[ -n "${pr}" ]]; then
-            gh pr edit "${pr}" --title "${title}" --body-file "${RUNNER_TEMP}/body.md"
+            gh pr edit "${pr}" --title "${title}" --body-file "${RUNNER_TEMP}/result/body.md"
             # The dry-run decides the draft state.
             if [[ "${FAILED}" == true ]]; then gh pr ready "${pr}" --undo || true; else gh pr ready "${pr}" || true; fi
           else
             draft=()
             if [[ "${FAILED}" == true ]]; then draft=(--draft); fi
             url=$(gh pr create --head "${BRANCH}" --base "${DEFAULT_BRANCH}" "${draft[@]}" \
-              --title "${title}" --body-file "${RUNNER_TEMP}/body.md")
+              --title "${title}" --body-file "${RUNNER_TEMP}/result/body.md")
             pr="${url##*/}"
           fi
           # The dry-run comment names the commit it ran for: the analysis workflow finds it
           # by that marker.
-          { cat "${RUNNER_TEMP}/dryrun.md"; printf '\n<!-- %s%s -->\n' "${DRYRUN_MARKER}" "${head}"; } \
+          { cat "${RUNNER_TEMP}/result/dryrun.md"; printf '\n<!-- %s%s -->\n' "${DRYRUN_MARKER}" "${head}"; } \
             | gh pr comment "${pr}" --body-file -
