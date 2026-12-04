@@ -18,15 +18,57 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 20000
+        },
+        "new_options": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["title", "body"],
+                "properties": {
+                    "title": {
+                        "type": "string",
+                        "pattern": "^[^\\r\\n]{1,100}$"
+                    },
+                    "references": {
+                        "type": "array",
+                        "maxItems": 10,
+                        "items": {
+                            "type": "string",
+                            "pattern": "^fullsend-ai/(fullsend|agents)#[0-9]{1,9}$"
+                        }
+                    },
+                    "body": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 5000
+                    }
+                }
+            }
         }
     },
     "allOf": [
         {
             "if": {
-                "properties": { "status": { "enum": ["findings", "error"] } }
+                "properties": { "status": { "const": "error" } }
             },
             "then": {
                 "required": ["body"]
+            }
+        },
+        {
+            "if": {
+                "properties": { "status": { "const": "findings" } }
+            },
+            "then": {
+                "anyOf": [
+                    { "required": ["body"] },
+                    {
+                        "required": ["new_options"],
+                        "properties": { "new_options": { "minItems": 1 } }
+                    }
+                ]
             }
         }
     ]
