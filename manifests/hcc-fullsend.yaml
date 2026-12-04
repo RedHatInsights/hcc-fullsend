@@ -49,3 +49,9 @@ github:
           project: firefly-868139
           region: global
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-1479821885
+        trace_context:
+          installation_id: 727529d09e25e5c2f6f64e72322e1c08
+          signing_key:
+            secret: FULLSEND_TRACE_SIGNING_KEY
+          verification_keys:
+            active: XABsmQgv/q/FzCJmyNgwwZkuob+ShXqExzQzXqhihUM=
