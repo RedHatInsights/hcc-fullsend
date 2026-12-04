@@ -10,6 +10,7 @@ Find what you see in the first column.
 | fullsend published a release, and no bump pull request came. | The daily check is off, or has not run yet. Or the pull request for that release was closed without merging. | [Run the Bump workflow by hand](tasks.md#run-skip-or-pause-a-bump). The log of its `poll` job says what it decided for each manifest. |
 | A comment says that the pull request "was not refreshed". | A person pushed to the bump pull request, and a newer release is out. | Edit the pull request yourself, or close it to get a new one. |
 | A comment says that the release analysis failed. | The Analyze run failed, or the model could not finish. | Run the Analyze workflow again from the checks of the pull request, or read the release notes yourself. |
+| A new option in the analysis says `Issue: none, it could not be opened`, or has no `Issue:` line. | The post-script could not open the issue, or could not list the issues that exist. | Read the warning in the log of the Analyze run. Then run Analyze again from the checks of the pull request, or open the issue by hand. |
 | My manifest pull request got no analysis. | Analyze runs only for a branch that starts with `fullsend/manifests-bump-`, when a pin moves up. | Nothing: this is expected. |
 | Analyze fails at **Resolve fullsend version**. | In the Analyze workflow, the SHA and the `# vX.Y.Z` comment of the `reusable-dispatch.yml@` line do not name the same release. | Make them agree. |
 

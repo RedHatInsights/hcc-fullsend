@@ -1,6 +1,7 @@
 # Analyses a manifest bump PR (hcc-fullsend-updater-bump.yml) with a model: what the
 # new fullsend release requires in the manifest, and which new options it offers. The
-# result is a new PR comment, never edited, so each run stays as history.
+# result is a new PR comment, never edited, so each run stays as history. Each new
+# option also gets an issue, opened once.
 #
 # Runs when the PR is opened, reopened or pushed to; a newer push cancels the run in
 # progress. prepare (release notes between the pins, manifest diff, the bump

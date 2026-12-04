@@ -29,10 +29,11 @@ host_files:
       optional: true
 # review, not triage: the post-script comments on the PR, which needs
 # pull_requests: write. The triage role's token has no pull_requests access.
+# It also opens an issue per new option, with the role's issues: write.
 role: review
 # Mint privilege per run-stage (ADR 0073). The sandbox only reads files and
-# writes one JSON file, so it gets read. The post-script comments on the PR, so
-# it gets write. Without this field every stage gets write.
+# writes one JSON file, so it gets read. The post-script comments on the PR and
+# opens issues, so it gets write. Without this field every stage gets write.
 privilege_levels:
     runtime: read
     post_script: write

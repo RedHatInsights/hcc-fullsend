@@ -28,6 +28,8 @@ FROM_REF=$(jq -r '.from_ref' "${PAYLOAD}")
 MANIFEST=$(jq -r '.manifest' "${PAYLOAD}")
 HEAD_SHA=$(jq -r '.head_sha' "${PAYLOAD}")
 PR_NUMBER=$(jq -r '.pull_request.number' "${PAYLOAD}")
+PR_URL=$(jq -r '.pull_request.html_url' "${PAYLOAD}")
+OPTION_COUNT=$(jq -r '(.new_options // []) | length' "${RESULT_FILE}")
 
 # The model output comes from untrusted release text: neutralize what would notify or link.
 # - @mention: a zero-width space after @ (not after a letter, digit or _, which
@@ -52,6 +54,106 @@ neutralize_references() {
     -e 's~(^|[^A-Za-z0-9_&;])#([0-9])~\1#\xe2\x80\x8b\2~g' \
     -e '}'
 }
+
+# Each new option gets an issue, so that it is not lost once the pull request is merged.
+# The issues carry this label, and one marker per fullsend reference of the option. An
+# option is not filed again when an issue, open or closed, has one of its markers for
+# this manifest: a new run of the analysis, or the next bump after a skipped release,
+# finds the same options.
+OPTION_LABEL="fullsend-option"
+option_marker() {
+  printf '<!-- hcc-fullsend-updater:option:%s:%s -->' "${MANIFEST}" "$1"
+}
+
+# Field $2 of option $1. The title is kept on one line.
+option_field() {
+  local value
+  value=$(jq -r --argjson i "$1" --arg f "$2" '.new_options[$i][$f] // ""' "${RESULT_FILE}")
+  [[ "$2" != title ]] || value="${value//[$'\r\n']/ }"
+  printf '%s\n' "${value}"
+}
+
+# What names option $1, one per line: its references, or its title as a slug.
+option_keys() {
+  jq -r --argjson i "$1" '.new_options[$i]
+    | if ((.references // []) | length) > 0 then .references | unique | .[]
+      else "title-" + (.title | ascii_downcase | gsub("[^a-z0-9]+"; "-")) end' "${RESULT_FILE}"
+}
+
+# Sets ISSUE_URL to the issue of option $1: the one that already has one of its markers,
+# or a new one. Leaves it empty when the issue cannot be opened: the comment still goes out.
+option_issue() {
+  local i="$1" key marker markers="" title body found
+  ISSUE_URL=""
+  while read -r key; do
+    marker=$(option_marker "${key}")
+    found=$(jq -r --arg m "${marker}" '[.[] | select(.body | contains($m))] | first | .url // ""' <<< "${EXISTING_ISSUES}")
+    if [[ -n "${found}" ]]; then
+      ISSUE_URL="${found}"
+      return
+    fi
+    markers+="${marker}"$'\n'
+  done < <(option_keys "${i}")
+
+  title=$(option_field "${i}" title)
+  body="The bump of \`${MANIFEST}\` to fullsend ${TAG} (${PR_URL}) brings an option that the manifest could use. It can be used once that pull request is merged."
+  body+=$'\n\n'"$(option_field "${i}" body)"
+  body+=$'\n\n'"A model wrote this from the release notes. Check the syntax in the [fullsend documentation](https://fullsend.sh) before you change the manifest."
+  body+=$'\n\n'"Close this issue if the option is not wanted: it is not opened again."
+  # The markers go in after: neutralize_references would rewrite the references in them.
+  body="$(neutralize_references <<< "${body}")"$'\n\n'"${markers}"
+  found=$(gh issue create --repo "${REPO_FULL_NAME}" --label "${OPTION_LABEL}" \
+    --title "New fullsend option for ${MANIFEST##*/}: ${title:0:100}" --body-file - <<< "${body}" | tail -n 1) || found=""
+  if [[ ! "${found}" =~ ^https://[^[:space:]]+/issues/[0-9]+$ ]]; then
+    echo "::warning::could not open an issue for the new option '${title:0:100}'"
+    return
+  fi
+  ISSUE_URL="${found}"
+  # Seen by the next options of this run.
+  EXISTING_ISSUES=$(jq -c --arg url "${ISSUE_URL}" --arg body "${body}" '. + [{url: $url, body: $body}]' <<< "${EXISTING_ISSUES}")
+}
+
+# Prints the body ($1) with the section ($2) before its collapsed part or its last part,
+# or at the end. A line of a fenced code block is never taken for one of them.
+insert_section() {
+  if [[ -z "$1" ]]; then
+    printf '%s\n' "$2"
+    return
+  fi
+  SECTION="$2" awk '
+    /^ ? ? ?(```|~~~)/ { fence = !fence }
+    !fence && !done && (/^<details>/ || /^### Outside the manifest/) { print ENVIRON["SECTION"]; print ""; done = 1 }
+    { print }
+    END { if (!done) { print ""; print ENVIRON["SECTION"] } }
+  ' <<< "$1"
+}
+
+if (( OPTION_COUNT > 0 )); then
+  # No issue for an analysis that failed. None either when the past issues cannot be
+  # read: without them, every option would be filed again.
+  file_issues=false
+  if [[ "${STATUS}" != error ]]; then
+    # Fails when the label exists: that is fine.
+    gh label create "${OPTION_LABEL}" --repo "${REPO_FULL_NAME}" --color 0969da \
+      --description "A new fullsend option that a manifest could use" > /dev/null 2>&1 || true
+    if EXISTING_ISSUES=$(gh issue list --repo "${REPO_FULL_NAME}" --state all --label "${OPTION_LABEL}" --limit 1000 --json url,body); then
+      file_issues=true
+    else
+      echo "::warning::could not list the issues labeled ${OPTION_LABEL}: no issue is opened for the new options"
+    fi
+  fi
+
+  options="### New options"
+  for (( i = 0; i < OPTION_COUNT; i++ )); do
+    options+=$'\n\n'"#### $(option_field "${i}" title)"$'\n\n'"$(option_field "${i}" body)"
+    if [[ "${file_issues}" == true ]]; then
+      option_issue "${i}"
+      # A full URL: neutralize_references leaves it alone, and GitHub shows it as #N.
+      options+=$'\n\n'"Issue: ${ISSUE_URL:-none, it could not be opened}"
+    fi
+  done
+  BODY=$(insert_section "${BODY}" "${options}")
+fi
 
 case "${STATUS}" in
   ok)

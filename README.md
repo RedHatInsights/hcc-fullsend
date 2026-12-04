@@ -41,7 +41,7 @@ New here? Read [How it works](#how-it-works), then [Manifests](#manifests). Here
 ## How it works
 
 1. **Bump.** Every day, the [Bump workflow](.github/workflows/hcc-fullsend-updater-bump.yml) looks for a new fullsend release. For each manifest that is behind, it opens a pull request that moves the manifest's pin (`fullsend_ref`). It also posts a **dry-run**: what `fullsend repos install` would do, with nothing written.
-2. **Analyze.** The [Analyze workflow](.github/workflows/hcc-fullsend-updater-analysis.yml) gives the release notes, the manifest and the dry-run to a model. The model comments what the release requires in the manifest, what will change, and which new options it brings.
+2. **Analyze.** The [Analyze workflow](.github/workflows/hcc-fullsend-updater-analysis.yml) gives the release notes, the manifest and the dry-run to a model. The model comments what the release requires in the manifest, what will change, and which new options it brings. Each new option also gets an issue.
 3. **Merge.** The pull request is reviewed, fixed if needed, and merged. A change that you make to a manifest yourself joins here.
 4. **Install.** The merge starts the [Install workflow](.github/workflows/hcc-fullsend-updater-install.yml). It runs `fullsend repos install` on each repository whose settings changed, which opens or updates a pull request there.
 5. **Adopt.** Each repository approves and merges that pull request. It now runs the new setup.

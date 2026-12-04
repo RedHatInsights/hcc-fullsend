@@ -16,7 +16,7 @@ It is named `chore: bump fullsend_ref to vX.Y.Z in manifests/<name>.yaml`, on th
 | **Fix the dry-run** | Install would fail with this manifest. | Push the YAML edit it gives to the branch. |
 | **Required in the manifest** | The manifest must change for install to work, or to behave as before. | Push the edit before you merge, unless it says otherwise. |
 | **What will change** | No edit is needed, but people will notice a change. | Know it before you merge. |
-| **New options** | A new setting could replace or simplify something in the manifest. | Your choice, now or later. |
+| **New options** | A new setting could replace or simplify something in the manifest. Each one links to its issue. | Your choice, now or later: the issue stays after the merge. Close it if you do not want the option. |
 | **Checked, no action needed** (folded) | What the model looked at and set aside, with the fact that settled it. | Skim it to catch a wrong call. |
 | **Outside the manifest** | The release notes mention files that repositories write by hand. | Check those repositories: the model cannot see them. |
 
@@ -30,6 +30,8 @@ Then:
 Good to know:
 
 - **After you push, the pull request is yours.** The Bump workflow stops refreshing it. If a newer release comes out, it says so once in a comment: edit the pull request yourself, or close it to get a new one.
+- **An option gets one issue, once.** It has the `fullsend-option` label. A later analysis links to it and does not open it again, even after you close it.
+- **A model wrote the options.** It sees the release notes, not the fullsend documentation. Check the syntax of a new key there before you use it.
 - **Your commits get no new dry-run.** The analysis then says that the dry-run is from an older commit. For a fresh one, [use the CLI](#use-the-cli-on-your-machine).
 - **If the analysis fails,** a comment says so. Run the Analyze workflow again from the checks of the pull request, or read the [release notes](https://github.com/fullsend-ai/fullsend/releases) yourself before you merge.
 
