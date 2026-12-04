@@ -72,4 +72,4 @@ Good to know:
 > [!WARNING]
 > Store a key in the secret of its environment and nowhere else. Never add it as a repository secret: a workflow on any branch can read those. Keep each environment open to the default branch only.
 
-This section covers the three Apps only. The Analyze workflow and the fullsend agents use none of these keys. The `FULLSEND_*` variables and secrets of a repository are written by `fullsend repos install`.
+This section covers the three Apps only. The Analyze workflow and the fullsend agents use none of these keys. The `FULLSEND_*` variables and secrets of a repository are written by `fullsend repos install`, except the [Jira account secrets](tasks.md#change-who-can-start-the-agents-from-jira), which are set by hand.

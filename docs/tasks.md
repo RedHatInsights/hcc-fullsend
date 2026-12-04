@@ -2,7 +2,7 @@
 
 How to do each thing, step by step. For the big picture, read [How it works](../README.md#how-it-works) first.
 
-[Review a bump pull request](#review-a-bump-pull-request) · [Change a setting](#change-a-setting) · [Add a repository](#add-a-repository) · [Add a manifest](#add-a-manifest) · [Run the Install workflow by hand](#run-the-install-workflow-by-hand) · [Run, skip or pause a bump](#run-skip-or-pause-a-bump) · [Use the CLI on your machine](#use-the-cli-on-your-machine)
+[Review a bump pull request](#review-a-bump-pull-request) · [Change a setting](#change-a-setting) · [Change who can start the agents from Jira](#change-who-can-start-the-agents-from-jira) · [Add a repository](#add-a-repository) · [Add a manifest](#add-a-manifest) · [Run the Install workflow by hand](#run-the-install-workflow-by-hand) · [Run, skip or pause a bump](#run-skip-or-pause-a-bump) · [Use the CLI on your machine](#use-the-cli-on-your-machine)
 
 ## Review a bump pull request
 
@@ -43,6 +43,36 @@ Good to know:
 > [!TIP]
 > To see what install would do before you merge, run the dry-run [with the CLI](#use-the-cli-on-your-machine) from your branch.
 
+## Change who can start the agents from Jira
+
+`manifests/hcc-integrations.yaml` lists no Jira account. Each list is a secret in every repository of the manifest, and the manifest names that secret with `accounts_from`. So the account IDs are in no file.
+
+| Secret | The Jira accounts in it |
+|---|---|
+| `FULLSEND_JIRA_WRITE_ACCOUNTS` | Can start every agent. |
+| `FULLSEND_JIRA_TRIAGE_ACCOUNTS` | Can start the triage agent. |
+
+To add or remove an account:
+
+1. **Write the whole list**: the Jira account IDs, separated by commas, with no quotes. GitHub never shows the value of a secret, so you cannot add one ID to it. Keep the list somewhere private.
+2. **Set the secret in each repository of the manifest:**
+
+   ```bash
+   gh secret set FULLSEND_JIRA_WRITE_ACCOUNTS \
+     --repo RedHatInsights/pdf-generator \
+     --body "<id-1>,<id-2>"
+   ```
+
+Nothing to merge and nothing to install: the Jira poll workflow of the repository (`fullsend Jira poll`) reads the secret each time it runs.
+
+Good to know:
+
+- **A missing or empty secret lets nobody in.** The log of the Jira poll workflow then says `… is unset or empty, so it grants no one`.
+- **Install never writes these secrets.** It only adds their names to the Jira poll workflow of the repository, in the pull request that it opens there.
+- **Use these names.** The Jira poll workflow can pass four secrets: the two above, and `FULLSEND_JIRA_WRITE_GROUPS` and `FULLSEND_JIRA_TRIAGE_GROUPS` for lists of Jira groups (`groups_from`). Install warns about any other name.
+
+fullsend's [Jira guide](https://fullsend.sh/docs/guides/user/jira-integration#keeping-the-lists-out-of-the-repository) has the exact rules.
+
 ## Add a repository
 
 1. **Get the Apps installed** on the repository: the `hcc-fullsend-updater-install` and `hcc-fullsend-updater-dryrun` GitHub Apps. Without them, the workflows cannot reach it.
@@ -51,14 +81,15 @@ Good to know:
 4. **Finish the first install.** Two things can stop it. Both fail the run and are explained in its summary:
    - *The repository uses Jira polling.* The first install needs a Jira token, which the workflow does not have. Do this one [with the CLI](#use-the-cli-on-your-machine), then follow its steps for after a first install.
    - *Install wrote into the manifest* (a `trace_context` block). The workflow cannot commit to `main`. Open a pull request with the diff shown under **Commit this change**.
-5. **The repository merges the pull request** that install opened in it.
+5. **Set the Jira account secrets** on the repository, if its manifest uses `accounts_from`. Until they are set, nobody can start an agent from Jira. See [Change who can start the agents from Jira](#change-who-can-start-the-agents-from-jira).
+6. **The repository merges the pull request** that install opened in it.
 
 ## Add a manifest
 
 Each team can have its own manifest, with its own owners and its own bump pull requests. The workflows read every `manifests/*.yaml` file, so there is nothing to register.
 
 1. Create `manifests/<team>.yaml`. Start from an existing manifest.
-2. Add a line for the file in [`CODEOWNERS`](../.github/CODEOWNERS), so that the team reviews its own manifest.
+2. Add a line for the file in [`CODEOWNERS`](../.github/CODEOWNERS), so that the team reviews its own manifest. Add the team to the `/README.md` and `/docs/` lines too, so that it can review changes to the docs.
 3. Follow [Add a repository](#add-a-repository) for each repository.
 4. Add the manifest to the [README](../README.md): a row in the table of [Manifests](../README.md#manifests), and a badge at the top.
 

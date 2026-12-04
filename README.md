@@ -16,7 +16,7 @@
 - **Workflows** apply a manifest to its repositories when it changes, and propose each new fullsend release in a pull request.
 
 > [!IMPORTANT]
-> A manifest is the source of truth. In a listed repository, `.fullsend/config.yaml`, the fullsend workflows and the `FULLSEND_*` variables and secrets are generated from it. Change the manifest here, never those.
+> A manifest is the source of truth. In a listed repository, `.fullsend/config.yaml`, the fullsend workflows and the `FULLSEND_*` variables and secrets are generated from it. Change the manifest here, never those. The only exception: the secrets that hold the [Jira account lists](docs/tasks.md#change-who-can-start-the-agents-from-jira) are set by hand.
 
 This page is about the setup. To work with the agents themselves, read the [fullsend documentation](https://fullsend.sh).
 
@@ -29,6 +29,7 @@ New here? Read [How it works](#how-it-works), then [Manifests](#manifests). Here
 | Understand a pull request that a bot opened here | [Review a bump pull request](docs/tasks.md#review-a-bump-pull-request) |
 | Understand a fullsend pull request that appeared in my repository | [How it works](#how-it-works), step 5 |
 | Change how fullsend behaves on a repository | [Change a setting](docs/tasks.md#change-a-setting) |
+| Change who can start the agents from Jira | [Change who can start the agents from Jira](docs/tasks.md#change-who-can-start-the-agents-from-jira) |
 | Put a new repository under fullsend | [Add a repository](docs/tasks.md#add-a-repository) |
 | Bring in another team | [Add a manifest](docs/tasks.md#add-a-manifest) |
 | Apply a manifest now, or preview what it would change | [Run the Install workflow by hand](docs/tasks.md#run-the-install-workflow-by-hand) |
@@ -49,7 +50,7 @@ New here? Read [How it works](#how-it-works), then [Manifests](#manifests). Here
 Steps 3 and 5 are done by people or by agents. No workflow here approves or merges a pull request: each repository decides how its pull requests are approved and merged.
 
 > [!NOTE]
-> Step 4 writes the `FULLSEND_*` variables and secrets of a repository at once. Only the files wait for the pull request of step 5.
+> Step 4 writes the `FULLSEND_*` variables and secrets that install manages at once. Only the files wait for the pull request of step 5.
 
 A real example: [#13](https://github.com/RedHatInsights/hcc-fullsend/pull/13) is a bump pull request with its two comments, and [#14](https://github.com/RedHatInsights/hcc-fullsend/pull/14) is the pull request that install opened after the merge. It is in this repository because this repository is in a manifest too.
 
@@ -90,6 +91,7 @@ The rules:
 - **Put shared settings in `defaults`.** An entry holds only what differs for that repository.
 - **Repeat `tracker` in full in every entry.** It is replaced as a whole, not merged with `defaults`.
 - **Write exact names**, from this organization. Install refuses patterns such as `RedHatInsights/sources-*`, and asks for its tokens in the organization of this repository.
+- **List no Jira account in a manifest.** With `accounts_from`, a manifest names the secret that holds a list. See [Change who can start the agents from Jira](docs/tasks.md#change-who-can-start-the-agents-from-jira).
 - **Keep `trace_context`, and never copy it.** Install writes this block into an entry at a first install, and refuses the repository without it. It belongs to that one repository: install also refuses two entries that share one.
 - **Let the Bump workflow move the pin.** It adds a dry-run and an analysis. Move it by hand only on purpose.
 
@@ -97,7 +99,7 @@ fullsend's [repo management guide](https://fullsend.sh/docs/guides/getting-start
 
 ## Contributing
 
-- **Open a pull request.** [`CODEOWNERS`](.github/CODEOWNERS) picks the reviewers: the owners of a manifest for their manifest, and the admins for everything else.
+- **Open a pull request.** [`CODEOWNERS`](.github/CODEOWNERS) picks the reviewers: the owners of a manifest for their manifest, the teams it lists for this page and [`docs/`](docs), and the admins for everything else.
 - **Name it like the others:** `feat: …`, `fix: …` or `chore: …`.
 - **Leave the fullsend pins to the workflows.** Dependabot updates the other GitHub Actions every week and skips fullsend on purpose.
 - **Keep this page and [`docs/`](docs) true.** When a change makes a sentence wrong, fix it in the same pull request. [`AGENTS.md`](AGENTS.md) tells AI agents to do the same.

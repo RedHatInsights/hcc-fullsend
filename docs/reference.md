@@ -81,6 +81,7 @@ The script adds these edits to install's pull request as one signed commit, and 
 The limits:
 
 - **A first install with Jira polling** needs a Jira token: do it [with the CLI](tasks.md#use-the-cli-on-your-machine).
+- **The Jira account secrets are set by hand.** Install adds their names to the Jira poll workflow of a repository, and never writes or deletes the secrets: see [Change who can start the agents from Jira](tasks.md#change-who-can-start-the-agents-from-jira).
 - **Install can write into the manifest** (the `trace_context` of a first install). The workflow cannot commit to `main`, so it fails that repository and prints the diff to commit.
 - **Nothing is uninstalled** when you remove an entry or a manifest.
 - **GitLab repositories** of a manifest are skipped, with a warning.

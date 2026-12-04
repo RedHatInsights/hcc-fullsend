@@ -1,4 +1,11 @@
-# The last matching pattern wins: the admins own everything, except the manifests with their own owner.
+# The last matching line wins.
+
+# Admins own all files by default.
 * @RedHatInsights/integrations-admins
 
+# Each team owns its manifest.
 /manifests/hcc-integrations.yaml @RedHatInsights/integrations-committers
+
+# Every team that has a manifest owns the README and the docs.
+/README.md @RedHatInsights/integrations-committers
+/docs/ @RedHatInsights/integrations-committers
