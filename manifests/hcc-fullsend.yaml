@@ -13,7 +13,7 @@
 # and merge the PR that install opens in the repository.
 version: 1
 github:
-  fullsend_ref: v0.57.1
+  fullsend_ref: v0.58.0
   repos:
     - name: RedHatInsights/hcc-fullsend
       inference:
