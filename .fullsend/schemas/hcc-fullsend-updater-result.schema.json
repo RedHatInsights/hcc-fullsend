@@ -1,6 +1,6 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "title": "Fullsend Release Watch Result",
+    "title": "HCC Fullsend Updater Result",
     "type": "object",
     "additionalProperties": false,
     "required": ["status", "summary"],

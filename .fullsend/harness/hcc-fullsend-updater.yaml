@@ -1,13 +1,13 @@
 # Custom agent with no base:. It is dispatched only by the matrix that
-# .github/workflows/fullsend-release-watch-analysis.yml builds for a bump PR of a
+# .github/workflows/hcc-fullsend-updater-analysis.yml builds for a bump PR of a
 # manifest, never by an event. `trigger: "false"` is there because fullsend
 # requires a trigger on every harness.
-agent: agents/fullsend-release-watch.md
+agent: agents/hcc-fullsend-updater.md
 # Pinned by digest: the image of fullsend-ai/agents harness/triage.yaml at the
 # agents release tagged like the fullsend_ref the manifest pins. Re-pin it when
 # the pin moves.
 image: ghcr.io/fullsend-ai/fullsend-sandbox@sha256:bbad1fb38a2345a232bf49b6edb24ac63c4210780ea63ea89f820ba328e0dea4
-policy: policies/fullsend-release-watch.yaml
+policy: policies/hcc-fullsend-updater.yaml
 providers:
     - vertex-ai
 # The sandbox does not inherit runner variables or the dispatch payload, so
@@ -17,7 +17,7 @@ providers:
 # fullsend-ai/agents.
 host_files:
     - src: ${GITHUB_WORKSPACE}/.fullsend/dispatch/event-payload.json
-      dest: /tmp/fullsend-release-watch-event-payload.json
+      dest: /tmp/hcc-fullsend-updater-event-payload.json
     - src: env/gcp-vertex.env
       dest: /sandbox/workspace/.env.d/gcp-vertex.env
       expand: true
@@ -37,15 +37,15 @@ privilege_levels:
     runtime: read
     post_script: write
     default: read
-slug: hcc-fullsend-fullsend-release-watch
+slug: hcc-fullsend-updater
 trigger: "false"
 timeout_minutes: 10
 # The agent only reads the checkout: it writes its result to the output directory.
 readonly_repo: true
 validation_loop:
     script: scripts/validate-output-schema.sh
-    schema: schemas/fullsend-release-watch-result.schema.json
+    schema: schemas/hcc-fullsend-updater-result.schema.json
     max_iterations: 2
     # Fails before the sandbox starts when the validation script cannot run.
     preflight_check: python3 -c "import jsonschema"
-post_script: scripts/post-fullsend-release-watch.sh
+post_script: scripts/post-hcc-fullsend-updater.sh

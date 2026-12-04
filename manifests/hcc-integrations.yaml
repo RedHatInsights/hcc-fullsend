@@ -6,11 +6,13 @@
 # List a repository in one manifest only. Shared settings go in `defaults`.
 # `tracker` is replaced as a whole, not merged, so each entry repeats it.
 #
-# To apply a change, merge it, then from an up-to-date main checkout run:
-#   fullsend repos status -f manifests/hcc-integrations.yaml
+# To apply a change, merge it: the Install workflow
+# (.github/workflows/hcc-fullsend-updater-install.yml) runs `fullsend repos install`
+# on the repositories that the change touches, and install opens a PR in each of
+# them, to be merged there. To preview a change from its branch:
 #   fullsend repos install -f manifests/hcc-integrations.yaml --dry-run
-#   fullsend repos install -f manifests/hcc-integrations.yaml
-# and merge the PR that install opens in each repository.
+# Only the first install of a repository with Jira polling is done by hand: it
+# needs a Jira token, which the workflow does not have.
 version: 1
 defaults:
   inference:
@@ -165,10 +167,6 @@ github:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-898719150
     - name: RedHatInsights/notifications-backend
       config:
-        agents:
-          - name: fullsend-release-watch
-            model: google-vertex/gemini-3.8-flash
-            source: harness/fullsend-release-watch.yaml
         tracker:
           jira:
             base_url: https://redhat.atlassian.net

@@ -17,8 +17,8 @@ agents:
       enabled: false
     - name: prioritize
       enabled: false
-    - name: fullsend-release-watch
-      source: harness/fullsend-release-watch.yaml
+    - name: hcc-fullsend-updater
+      source: harness/hcc-fullsend-updater.yaml
       model: google-vertex/gemini-3.8-flash
 status_notifications:
     comment:

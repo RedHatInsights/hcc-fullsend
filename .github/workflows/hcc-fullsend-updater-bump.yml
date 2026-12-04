@@ -1,7 +1,7 @@
 # Bumps fullsend_ref in each manifest of manifests/ to the latest fullsend release,
 # dry-runs `fullsend repos install` on it, and opens one PR per manifest (one owning
-# team each). Merge it first, then upgrade the repositories by hand (see
-# manifests/hcc-integrations.yaml). The dry-run writes nothing; when it fails the PR
+# team each). Merging it starts hcc-fullsend-updater-install.yml, which installs the
+# manifest on its repositories. The dry-run writes nothing; when it fails the PR
 # is a draft, and the fix is pushed to the PR branch.
 #
 # An open bump PR is skipped when it already bumps to the latest release, bumped
@@ -15,8 +15,8 @@
 #   - `hcc-fullsend-updater-bump`: BUMP_APP_CLIENT_ID and BUMP_APP_PRIVATE_KEY of the
 #     hcc-fullsend-updater-bump App, which writes contents and pull requests, installed
 #     on this repo only.
-# The schedule stays off until RELEASE_WATCH_ENABLED is set; manual runs default to dry_run.
-name: fullsend release watch bump
+# The schedule stays off until HCC_FULLSEND_UPDATER_ENABLED is set; manual runs default to dry_run.
+name: "Bump: fullsend release in manifests"
 
 on:
   schedule:
@@ -31,8 +31,8 @@ on:
 # Shared with the analysis workflow: keep equal. The trailer marks this workflow's
 # commit (a person's has none); the marker names the commit a dry-run comment ran for.
 env:
-  RELEASE_WATCH_TRAILER: Release-Watch-Tag
-  DRYRUN_MARKER: "release-watch:dryrun:head="
+  UPDATER_TRAILER: Hcc-Fullsend-Updater-Tag
+  DRYRUN_MARKER: "hcc-fullsend-updater:dryrun:head="
 
 permissions: {}
 
@@ -44,7 +44,7 @@ jobs:
   # The latest release, and the manifests to bump: those not at it yet, with no open
   # bump PR or an untouched one for an older release.
   poll:
-    if: github.event_name == 'workflow_dispatch' || vars.RELEASE_WATCH_ENABLED == 'true'
+    if: github.event_name == 'workflow_dispatch' || vars.HCC_FULLSEND_UPDATER_ENABLED == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -71,7 +71,7 @@ jobs:
           # True when commit $2 of repo $1 carries the workflow's trailer. No grep -q: gh fails
           # on a closed pipe.
           is_workflow_commit() {
-            gh api "repos/$1/commits/$2" --jq .commit.message | grep -F "${RELEASE_WATCH_TRAILER}: " > /dev/null
+            gh api "repos/$1/commits/$2" --jq .commit.message | grep -F "${UPDATER_TRAILER}: " > /dev/null
           }
           latest=$(gh release view --repo fullsend-ai/fullsend --json tagName --jq .tagName)
           matrix='[]'
@@ -109,7 +109,7 @@ jobs:
               fi
               # The workflow's commit has the trailer; a person's does not.
               if ! is_workflow_commit "${GITHUB_REPOSITORY}" "${head_oid}"; then
-                notice="<!-- release-watch:newer:${latest} -->"
+                notice="<!-- hcc-fullsend-updater:newer:${latest} -->"
                 if [[ "${DRY_RUN}" == true ]]; then
                   echo "${f}: dry run, no comment on PR #${pr}"
                 elif [[ "$(jq --arg m "${notice}" 'any(.comments[].body; contains($m))' <<< "${info}")" != true ]]; then
@@ -222,7 +222,7 @@ jobs:
           {
             echo "Bumps \`fullsend_ref\` to \`${TAG}\` in \`${MANIFEST}\`."
             echo
-            echo "The manifest is the source of truth for \`fullsend repos install\`: once this is merged, upgrade the repositories from an up-to-date \`main\` checkout (\`fullsend repos status\`, \`install --dry-run\`, \`install\`) and merge the pull request that install opens in each of them."
+            echo "The manifest is the source of truth for \`fullsend repos install\`: once this is merged, the Install workflow runs it on the repositories of this manifest, and install opens a pull request in each of them, to be merged there."
             echo
             echo "The result of a dry-run of \`fullsend repos install\` on the bumped manifest, and an analysis of the release notes against the manifest, are posted as comments on this pull request."
             echo
@@ -329,7 +329,7 @@ jobs:
             '{base_tree: $base_tree, tree: [{path: $path, mode: "100644", type: "blob", sha: $blob}]}' \
             | gh api -X POST "${api}/git/trees" --input - --jq .sha)
           # No author or committer: GitHub signs the commit only when it sets them itself.
-          head=$(jq -n --arg message "${title}"$'\n\n'"${RELEASE_WATCH_TRAILER}: ${TAG}" --arg tree "${tree}" --arg parent "${base_sha}" \
+          head=$(jq -n --arg message "${title}"$'\n\n'"${UPDATER_TRAILER}: ${TAG}" --arg tree "${tree}" --arg parent "${base_sha}" \
             '{message: $message, tree: $tree, parents: [$parent]}' \
             | gh api -X POST "${api}/git/commits" --input - --jq .sha)
           # Create the branch, or move an existing one.
