@@ -15,6 +15,8 @@
 # Env: REPO, TAG (the release the manifest pins), GH_TOKEN (token of the target repo), RUN_URL.
 # DRY_RUN=true writes nothing to GitHub: it prints the edits.
 # Run from the root of a checkout of the default branch of REPO, with the fullsend CLI of TAG.
+# In the Install workflow, `fullsend` runs the CLI in a container that sees FULLSEND_WRITABLE
+# and nothing else of the checkout. The plain CLI ignores that variable.
 set -euo pipefail
 
 : "${REPO:?}" "${TAG:?}"
@@ -87,7 +89,20 @@ if [[ -f .fullsend/config.yaml ]]; then
 
   # Captured first, not read through `< <(...)`: set -e ignores a failing process
   # substitution, which would skip every re-pin without an error.
-  agents=$(fullsend agent list --fullsend-dir .fullsend | awk 'NR > 1 {print $1}')
+  export FULLSEND_WRITABLE=.fullsend
+  list=$(fullsend agent list --fullsend-dir .fullsend)
+  # The names are read from the first column of a table. Its first line must be the header
+  # known here, or the message for a configuration with no agent: with another format, an
+  # agent would be skipped without an error.
+  first=$(head -n 1 <<< "${list}")
+  if [[ "${first}" =~ ^NAME[[:space:]]+SOURCE ]]; then
+    agents=$(awk 'NR > 1 {print $1}' <<< "${list}")
+  elif [[ "${first}" == *'No agents registered'* ]]; then
+    agents=''
+  else
+    echo "::error::unexpected output of fullsend agent list: ${first}" >&2
+    exit 1
+  fi
   while read -r agent; do
     [[ -n "${agent}" ]] || continue
     if out=$(fullsend agent update "${agent}" "${agents_sha}" --fullsend-dir .fullsend 2>&1); then
@@ -99,6 +114,17 @@ if [[ -f .fullsend/config.yaml ]]; then
       exit 1
     fi
   done <<< "${agents}"
+
+  # The CLI wrote in .fullsend, and what it wrote is read and committed below. A symbolic
+  # link would bring in another file of the runner instead. The list goes through a file,
+  # with NUL between the names: a failing git stops the script, and no name is quoted.
+  git ls-files -z --modified --others -- .fullsend > "${WORK}/written-by-the-cli"
+  while IFS= read -r -d '' path; do
+    if [[ -L "${path}" ]]; then
+      echo "::error::${path} is a symbolic link" >&2
+      exit 1
+    fi
+  done < "${WORK}/written-by-the-cli"
 
   image=''
   for h in .fullsend/harness/*.yaml .fullsend/harness/*.yml; do
@@ -116,7 +142,14 @@ if [[ -f .fullsend/config.yaml ]]; then
   done
 fi
 
-mapfile -t changed < <(git status --porcelain --untracked-files=all | sed -E 's/^.{3}//')
+# What changed. With -z the names come as they are, with NUL between them: without it git
+# quotes a name that has a space or a non-ASCII character. Through a file: a failing git
+# stops the script.
+git status --porcelain -z --untracked-files=all > "${WORK}/status"
+changed=()
+while IFS= read -r -d '' entry; do
+  changed+=("${entry:3}")
+done < "${WORK}/status"
 
 if [[ ${#changed[@]} -eq 0 ]]; then
   say "no non-managed fullsend file needs an update"
@@ -163,8 +196,10 @@ for path in "${changed[@]}"; do
   fi
   handled+=("${path}")
   remote="$(mktemp)"
+  # Each part of the path is encoded for the URL.
+  url_path=$(jq -rn --arg p "${path}" '$p | split("/") | map(@uri) | join("/")')
   if [[ -n "${head_sha}" ]] \
-    && gh api -H 'Accept: application/vnd.github.raw' "repos/${REPO}/contents/${path}?ref=${target}" > "${remote}" 2> /dev/null \
+    && gh api -H 'Accept: application/vnd.github.raw' "repos/${REPO}/contents/${url_path}?ref=${target}" > "${remote}" 2> /dev/null \
     && cmp -s "${remote}" "${path}"; then
     echo "${path}: already up to date on ${target}"
     continue
@@ -180,13 +215,17 @@ if [[ ${#to_commit[@]} -gt 0 ]]; then
     gh api -X POST "repos/${REPO}/git/refs" -f "ref=refs/heads/${target}" -f "sha=${head_sha}" > /dev/null
     echo "created ${target} from ${DEFAULT_BRANCH}"
   fi
-  additions=$(for p in "${to_commit[@]}"; do
-    jq -n --arg path "${p}" --arg contents "$(base64 -w0 "${p}")" '{path: $path, contents: $contents}'
-  done | jq -s '.')
+  # The contents go through files: a failing base64 stops the script, and a large file does
+  # not hit the size limit of an argument.
+  : > "${WORK}/additions"
+  for p in "${to_commit[@]}"; do
+    base64 -w0 "${p}" > "${WORK}/contents.b64"
+    jq -n --arg path "${p}" --rawfile contents "${WORK}/contents.b64" '{path: $path, contents: $contents}' >> "${WORK}/additions"
+  done
   jq -n \
     --arg repo "${REPO}" --arg branch "${target}" --arg oid "${head_sha}" \
     --arg headline "${title}" \
-    --argjson additions "${additions}" \
+    --slurpfile additions "${WORK}/additions" \
     '{
       query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid url } } }",
       variables: { input: {

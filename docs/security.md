@@ -23,9 +23,13 @@ Each environment holds two values: the client ID of its App in a variable, and t
 - **No default permissions.** The Bump, Analyze and Install workflows start with `permissions: {}`, and each job asks for what it needs.
 - **Pinned actions.** Actions are pinned to a commit SHA. Dependabot proposes their updates every week.
 - **A verified CLI.** The fullsend CLI runs with App tokens. So before they run it, the Bump and Install workflows check the cosign signature of the release's checksums against fullsend's release workflow, then the checksum of the archive.
+- **A CLI kept away from the keys.** The jobs that run the CLI also hold the key of an App. So the CLI never runs as a process of the job. It runs in a container, where it finds no process and no file of the runner, and no `sudo`. It gets its token and one directory: `manifests/`, or the `.fullsend/` directory of the repository being installed. The workflows read what it writes there as data.
+- **A waiting time for new releases.** The Bump workflow proposes a release once it is 3 days old and still the latest.
 - **Signed commits.** The workflows commit through the GitHub API, so GitHub signs their commits.
 - **No model key.** The agent signs in to the model provider with the short-lived GitHub identity token of the run (Workload Identity Federation).
-- **Pull request content is data.** The Analyze workflow checks out the base branch, never the pull request. It reads the dry-run only from comments posted by a bot, because anyone can comment on a public pull request.
+- **Pull request content is data.** The Analyze workflow checks out the base branch, never the pull request. It reads the dry-run only from comments posted by the `hcc-fullsend-updater-bump` App, because anyone can comment on a public pull request.
+- **A push to an open bump pull request is never overwritten.** The Bump workflow replaces a commit only when the `hcc-fullsend-updater-bump` App is its author and GitHub committed and signed it. It moves the branch of an open pull request only if the branch is still at that commit.
+- **One manifest per repository.** The Install workflow refuses a repository that is listed more than once, or that belongs to another organization. So the owners of one manifest cannot change the settings of a repository of another manifest.
 - **Checked names.** Manifest paths, repository names and release tags are checked against strict patterns before they reach a command.
 
 ## Rotating the private keys of the GitHub Apps
@@ -60,7 +64,7 @@ How to check each key:
 | App | Check | The key works when |
 |---|---|---|
 | `hcc-fullsend-updater-install` | [Run the Install workflow by hand](tasks.md#run-the-install-workflow-by-hand) with `dry_run` on and one repository in `repos`. It writes nothing. | The `Install <repository>` job passes. |
-| `hcc-fullsend-updater-dryrun` | [Run the Bump workflow by hand](tasks.md#run-skip-or-pause-a-bump) and keep `dry_run` on. It opens nothing. | The `Dry-run <manifest>` job passes. If that job is skipped, no bump is waiting and the key was not used: check the first run after the next fullsend release. |
+| `hcc-fullsend-updater-dryrun` | [Run the Bump workflow by hand](tasks.md#run-skip-or-pause-a-bump) and keep `dry_run` on. It opens nothing. | The `Dry-run <manifest>` job passes. If that job is skipped, the key was not used, and the log of the `poll` job says why. When the latest release is less than 3 days old, run the workflow again with `min_release_age_days` set to `0`. For any other reason, check the next run where the job is not skipped. |
 | `hcc-fullsend-updater-bump` | There is no check without an effect: the key is used only when a bump pull request is opened or refreshed. Check the next run that does it. | The `Open the PR for <manifest>` job passes. |
 
 Good to know:

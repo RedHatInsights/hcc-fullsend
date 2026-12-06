@@ -21,6 +21,7 @@ on:
 env:
   UPDATER_TRAILER: Hcc-Fullsend-Updater-Tag
   DRYRUN_MARKER: "hcc-fullsend-updater:dryrun:head="
+  BUMP_APP_BOT: "hcc-fullsend-updater-bump[bot]"
 
 permissions: {}
 
@@ -90,7 +91,7 @@ jobs:
           # release notes between the pins, the manifest diff, and the bump workflow's dry-run
           # comment. That comment appears seconds after the PR event for the workflow's own
           # commit, so wait for it; for a person's commit use the latest one, flagged stale.
-          # Only bot comments are read: anyone can comment on a public PR.
+          # Only the comments of the bump App are read: anyone can comment on a public PR.
           #
           # Env: GH_TOKEN, REPO, PR_NUMBER, PR_URL, BASE_SHA, HEAD_SHA, GITHUB_OUTPUT; optional
           # WAIT_SECONDS (90), POLL_SECONDS (10). Runs in a checkout of BASE_SHA.
@@ -120,10 +121,15 @@ jobs:
             } >> "${GITHUB_OUTPUT}"
           }
 
-          # True when commit $2 of repo $1 carries the bump workflow's trailer. No grep -q: gh
-          # fails on a closed pipe.
-          is_workflow_commit() {
-            gh api "repos/$1/commits/$2" --jq .commit.message | grep -F "${UPDATER_TRAILER}: " > /dev/null
+          # Prints who made commit $2 of repo $1: `workflow` when the bump workflow created it,
+          # `person` otherwise. The same test as in the bump workflow: keep equal.
+          commit_origin() {
+            local commit
+            commit=$(gh api "repos/$1/commits/$2") || return 1
+            jq -r --arg bot "${BUMP_APP_BOT}" --arg trailer "${UPDATER_TRAILER}: " '
+              if .author.login == $bot and .committer.login == "web-flow"
+                and .commit.verification.verified == true and (.commit.message | contains($trailer))
+              then "workflow" else "person" end' <<< "${commit}"
           }
 
           # One pin per line, for the github and gitlab forges the manifest has.
@@ -279,16 +285,21 @@ jobs:
             exit 0
           fi
 
-          # The latest bot dry-run comment: its head sha, then its body. @json keeps each body
-          # whole: gh prints raw text otherwise.
+          # The latest dry-run comment of the bump App: its head sha, then its body. Only a
+          # comment of that App counts, and only when the marker is its last line: another bot's
+          # comment, or the output of the dry-run itself, may hold a copy of the marker.
           latest_dry_run() {
             gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" --paginate \
-              --jq ".[] | select(.user.type == \"Bot\" and (.body | contains(\"${DRYRUN_MARKER}\"))) | .body | @json" \
-              | jq -rs "if length == 0 then empty else (last | (capture(\"${DRYRUN_MARKER}(?<h>[0-9a-f]+)\").h), .) end"
+              | jq -rs --arg bot "${BUMP_APP_BOT}" --arg marker "${DRYRUN_MARKER}" '
+                  ("<!-- " + $marker + "(?<h>[0-9a-f]+) -->\\s*\\z") as $last_line
+                  | [.[][] | select(.user.login == $bot) | .body | select(test($last_line))]
+                  | if length == 0 then empty else (last | (capture($last_line).h), .) end'
           }
 
+          # A failed lookup counts as a person's commit: the dry-run comment is then not waited
+          # for.
           workflow_commit=false
-          if is_workflow_commit "${REPO}" "${HEAD_SHA}"; then
+          if [[ "$(commit_origin "${REPO}" "${HEAD_SHA}")" == workflow ]]; then
             workflow_commit=true
           fi
 

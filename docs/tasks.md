@@ -29,7 +29,7 @@ Then:
 
 Good to know:
 
-- **After you push, the pull request is yours.** The Bump workflow stops refreshing it. If a newer release comes out, it says so once in a comment: edit the pull request yourself, or close it to get a new one.
+- **After you push, the pull request is yours.** The Bump workflow stops refreshing it, also when you amend or rebase its commit. If a newer release comes out, it says so once in a comment: edit the pull request yourself, or close it to get a new one.
 - **Your commits get no new dry-run.** The analysis then says that the dry-run is from an older commit. For a fresh one, [use the CLI](#use-the-cli-on-your-machine).
 - **If the analysis fails,** a comment says so. Run the Analyze workflow again from the checks of the pull request, or read the [release notes](https://github.com/fullsend-ai/fullsend/releases) yourself before you merge.
 
@@ -96,7 +96,7 @@ Run it from `main`: the environment that holds the App key accepts no other bran
 
 ## Run, skip or pause a bump
 
-The Bump workflow runs every day at 13:00 UTC.
+The Bump workflow runs every day at 13:00 UTC. It proposes the latest release once that release is 3 days old.
 
 - **Run it now:**
 
@@ -106,6 +106,12 @@ The Bump workflow runs every day at 13:00 UTC.
 
   # Opens or refreshes the pull requests.
   gh workflow run hcc-fullsend-updater-bump.yml -f dry_run=false
+  ```
+
+- **Propose a release before it is 3 days old:** run it with `min_release_age_days`. `0` means no wait.
+
+  ```bash
+  gh workflow run hcc-fullsend-updater-bump.yml -f dry_run=false -f min_release_age_days=0
   ```
 
 - **Skip one release:** close its bump pull request without merging. That release is not proposed again for this manifest. The next release gets a new pull request.

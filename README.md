@@ -13,7 +13,7 @@
 [fullsend](https://fullsend.sh) runs AI agents on a repository: they triage issues, write code, and review and fix pull requests. This repository holds its setup for the HCC (Hybrid Cloud Console) repositories:
 
 - **Manifests** say how fullsend is set up on each repository. They are the only files you edit.
-- **Workflows** apply a manifest to its repositories when it changes, and propose each new fullsend release in a pull request.
+- **Workflows** apply a manifest to its repositories when it changes, and propose the latest fullsend release in a pull request.
 
 > [!IMPORTANT]
 > A manifest is the source of truth. In a listed repository, `.fullsend/config.yaml`, the fullsend workflows and the `FULLSEND_*` variables and secrets are generated from it. Change the manifest here, never those.
@@ -40,7 +40,7 @@ New here? Read [How it works](#how-it-works), then [Manifests](#manifests). Here
 
 ## How it works
 
-1. **Bump.** Every day, the [Bump workflow](.github/workflows/hcc-fullsend-updater-bump.yml) looks for a new fullsend release. For each manifest that is behind, it opens a pull request that moves the manifest's pin (`fullsend_ref`). It also posts a **dry-run**: what `fullsend repos install` would do, with nothing written.
+1. **Bump.** Every day, the [Bump workflow](.github/workflows/hcc-fullsend-updater-bump.yml) checks the latest fullsend release. Once that release is 3 days old, it opens a pull request for each manifest that is behind, which moves the manifest's pin (`fullsend_ref`). It also posts a **dry-run**: what `fullsend repos install` would do, with nothing written.
 2. **Analyze.** The [Analyze workflow](.github/workflows/hcc-fullsend-updater-analysis.yml) gives the release notes, the manifest and the dry-run to a model. The model comments what the release requires in the manifest, what will change, and which new options it brings.
 3. **Merge.** The pull request is reviewed, fixed if needed, and merged. A change that you make to a manifest yourself joins here.
 4. **Install.** The merge starts the [Install workflow](.github/workflows/hcc-fullsend-updater-install.yml). It runs `fullsend repos install` on each repository whose settings changed, which opens or updates a pull request there.
@@ -86,10 +86,10 @@ github:
 
 The rules:
 
-- **List a repository in one manifest only.**
+- **List a repository in one manifest only.** Install refuses a repository that is listed twice.
 - **Put shared settings in `defaults`.** An entry holds only what differs for that repository.
 - **Repeat `tracker` in full in every entry.** It is replaced as a whole, not merged with `defaults`.
-- **Write exact names**, from this organization. Install refuses patterns such as `RedHatInsights/sources-*`, and asks for its tokens in the organization of this repository.
+- **Write exact names**, from this organization. Install refuses patterns such as `RedHatInsights/sources-*`, and repositories of another organization.
 - **Keep `trace_context`, and never copy it.** Install writes this block into an entry at a first install, and refuses the repository without it. It belongs to that one repository: install also refuses two entries that share one.
 - **Let the Bump workflow move the pin.** It adds a dry-run and an analysis. Move it by hand only on purpose.
 

@@ -6,12 +6,17 @@
 # defaults and the fullsend_ref pin) changed. On a manual run, every repository of the
 # manifest input (all manifests when it is empty), or those of the repos input.
 #
-# Env: EVENT_NAME, GITHUB_OUTPUT; BEFORE and AFTER (push); INPUT_MANIFEST, INPUT_REPOS (manual).
+# A repository is installed from one manifest only, and only when it belongs to this
+# organization: the plan fails when it would install another one, or when it cannot read a
+# manifest.
+#
+# Env: EVENT_NAME, GITHUB_OUTPUT, GITHUB_REPOSITORY_OWNER; BEFORE and AFTER (push);
+# INPUT_MANIFEST, INPUT_REPOS (manual).
 # Output: matrix, a JSON list of {manifest, repo, name, tag}.
 # Run from the root of a checkout with the history of the push.
 set -euo pipefail
 
-: "${EVENT_NAME:?}" "${GITHUB_OUTPUT:?}"
+: "${EVENT_NAME:?}" "${GITHUB_OUTPUT:?}" "${GITHUB_REPOSITORY_OWNER:?}"
 summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
 
 # Values from the manifests reach shell commands and `gh` arguments in later jobs.
@@ -29,7 +34,10 @@ if [[ "${EVENT_NAME}" == push ]]; then
     mapfile -t manifests < <(all_manifests)
   else
     before="${BEFORE}"
-    mapfile -t manifests < <(git diff --name-only --diff-filter=AM "${before}" "${AFTER:?}" -- 'manifests/*.yaml' 'manifests/*.yml')
+    # --no-renames: a manifest renamed and edited in one push is listed as an added file.
+    # Git would call it a rename, which the filter drops, and none of its repositories would
+    # be installed.
+    mapfile -t manifests < <(git diff --name-only --no-renames --diff-filter=AM "${before}" "${AFTER:?}" -- 'manifests/*.yaml' 'manifests/*.yml')
   fi
 elif [[ -n "${INPUT_MANIFEST:-}" ]]; then
   manifests=("${INPUT_MANIFEST}")
@@ -46,8 +54,28 @@ fingerprint() {
   # Two calls: `del` edits the document it runs on, which would empty the entry.
   # The defaults and the pin, not the GitLab section: it does not decide a GitHub install.
   yq -o=json -I0 'del(.github.repos) | del(.gitlab)' "${file}"
-  R="${repo}" yq -o=json -I0 '[.github.repos[] | select(.name == strenv(R))][0]' "${file}"
+  # Every entry with this name, not the first one: a second entry for a repository is a
+  # change, so the push that adds it reaches the check below and is refused.
+  R="${repo}" yq -o=json -I0 '[.github.repos[] | select(.name == strenv(R))]' "${file}"
 }
+
+# Every repository of every manifest, with the manifest that lists it. In lower case: GitHub
+# ignores the case of a name, so two spellings are one repository.
+# The names of the files go through a file, with NUL between them, and the output of yq
+# through a variable: `set -e` does not see a command that fails in `< <(...)`, and a manifest
+# that cannot be read would then seem to list nothing.
+listed="$(mktemp)"
+git ls-files -z 'manifests/*.yaml' 'manifests/*.yml' > "${listed}.files"
+while IFS= read -r -d '' m; do
+  if ! names=$(yq '(.github.repos // [])[].name' "${m}"); then
+    echo "::error::cannot read ${m}: the plan cannot tell which repositories it lists"
+    exit 1
+  fi
+  while read -r name; do
+    [[ -n "${name}" ]] || continue
+    printf '%s\t%s\n' "${name,,}" "${m}" >> "${listed}"
+  done <<< "${names}"
+done < "${listed}.files"
 
 matrix='[]'
 for f in "${manifests[@]}"; do
@@ -73,6 +101,17 @@ for f in "${manifests[@]}"; do
       fi
     elif [[ -n "${INPUT_REPOS:-}" ]] && ! grep -qxF "${repo}" <<< "${wanted}"; then
       continue
+    fi
+    # The owners of a manifest decide for the repositories it lists, and for no other one.
+    owner="${repo%%/*}"
+    if [[ "${owner,,}" != "${GITHUB_REPOSITORY_OWNER,,}" ]]; then
+      echo "::error::${f}: ${repo} is not a repository of ${GITHUB_REPOSITORY_OWNER}"
+      exit 1
+    fi
+    mapfile -t listers < <(awk -F'\t' -v r="${repo,,}" '$1 == r {print $2}' "${listed}")
+    if [[ ${#listers[@]} -ne 1 ]]; then
+      echo "::error::${repo} is listed ${#listers[@]} times (${listers[*]}): a repository belongs to one manifest"
+      exit 1
     fi
     matrix=$(jq -c --arg m "${f}" --arg r "${repo}" --arg t "${tag}" '. + [{manifest: $m, repo: $r, name: ($r | split("/")[1]), tag: $t}]' <<< "${matrix}")
   done
