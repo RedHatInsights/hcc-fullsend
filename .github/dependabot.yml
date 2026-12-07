@@ -1,7 +1,10 @@
 version: 2
 updates:
   - package-ecosystem: github-actions
-    directory: /
+    # `/` covers .github/workflows only: the action of this repository is listed too.
+    directories:
+      - /
+      - /.github/actions/install-fullsend-cli
     schedule:
       interval: weekly
     ignore:

@@ -8,7 +8,7 @@ What each workflow does exactly, for people who change or debug the automation. 
 
 | Workflow | File | Starts when | What it does |
 |---|---|---|---|
-| **Bump: fullsend release in manifests** | [`hcc-fullsend-updater-bump.yml`](../.github/workflows/hcc-fullsend-updater-bump.yml) | Every day at 13:00 UTC, if `HCC_FULLSEND_UPDATER_ENABLED` is `true`. By hand. | Opens one pull request per manifest that is behind the latest fullsend release, with a dry-run. |
+| **Bump: fullsend release in manifests** | [`hcc-fullsend-updater-bump.yml`](../.github/workflows/hcc-fullsend-updater-bump.yml) | Every day at 13:00 UTC, if `HCC_FULLSEND_UPDATER_ENABLED` is `true`. By hand. | Opens one pull request per manifest that is behind the latest fullsend release, with a dry-run, once that release is 3 days old. |
 | **Analyze: manifest bump PR** | [`hcc-fullsend-updater-analysis.yml`](../.github/workflows/hcc-fullsend-updater-analysis.yml) | A bump pull request is opened, reopened or pushed to. | Comments the release analysis. |
 | **Install: manifest on its repos** | [`hcc-fullsend-updater-install.yml`](../.github/workflows/hcc-fullsend-updater-install.yml) | A change in `manifests/` reaches `main`. By hand. | Runs `fullsend repos install` on each repository, then updates the fullsend files that install does not manage. |
 
@@ -19,7 +19,7 @@ The other workflows (`fullsend.yaml`, `fullsend-fork-pr.yaml` and `prioritize.ym
 Three jobs:
 
 1. `poll` finds the latest fullsend release and the manifests to bump.
-2. `dryrun`, once per manifest: installs the CLI of the new release after checking its signature, moves the pins with `fullsend repos set`, and runs `fullsend repos install --dry-run` with a read-only token.
+2. `dryrun`, once per manifest: installs the CLI of the new release after checking its signature, moves the pins with `fullsend repos set`, and runs `fullsend repos install --dry-run` with a read-only token. The CLI runs [in a container](security.md#security-model).
 3. `pr`, once per manifest: makes one signed commit from the result, opens or refreshes the pull request, and posts the dry-run comment.
 
 What `poll` decides for each manifest:
@@ -27,6 +27,8 @@ What `poll` decides for each manifest:
 | The manifest… | The workflow… |
 |---|---|
 | already pins the latest release | does nothing |
+| pins a release newer than the latest one | does nothing, and says so in a warning: a pin is never moved back |
+| is behind, and the latest release is less than 3 days old | waits |
 | has no open bump pull request | opens one |
 | has one that already bumps to the latest release | does nothing |
 | has one for an older release, and nobody pushed to it | refreshes it: new commit, title, description and dry-run comment |
@@ -36,7 +38,11 @@ What `poll` decides for each manifest:
 Good to know:
 
 - Each manifest gets its own pull request, because each manifest has its own owners.
-- The workflow knows its own commit by the `Hcc-Fullsend-Updater-Tag` trailer in the commit message. A head commit without it means that a person pushed.
+- The workflow knows its own commit by four things: the `hcc-fullsend-updater-bump` App is its author, GitHub committed it, GitHub signed it, and its message has the `Hcc-Fullsend-Updater-Tag` trailer. Any other head commit means that a person pushed. This includes the workflow's commit after a person amended or rebased it.
+- `poll` fails when it cannot read the head commit of a bump pull request that it would refresh.
+- A refresh moves the branch only if it is still at the commit that `poll` saw. GitHub compares and moves in one step. So a push that lands while the run is in progress is kept, and the `pr` job says so in a warning. When the branch was deleted in the meantime, the `pr` job does not create it again, and says so in a warning. It also leaves alone a pull request that was closed or merged in the meantime, with a warning.
+- A release is proposed once it is 3 days old and still the latest. Each newer release restarts the wait: while releases follow each other in less than 3 days, nothing is proposed. A release that was replaced is never proposed: to take it, move the pin by hand. A manual run can change the number of days with its `min_release_age_days` input: `0` proposes the latest release at once.
+- `poll` fails when the tag of the latest release is not `vX.Y.Z`.
 - A manual run has a `dry_run` input, `true` by default: the run summary shows the pull request description and the dry-run output, and nothing is opened or commented.
 - A manifest can also have a `gitlab` section with its own pin. Both pins are moved.
 - A pull request from a fork is never taken for a bump pull request.
@@ -56,6 +62,7 @@ Good to know:
 - Each run posts a new comment and edits none, so the history stays. The comment names the commit it analysed.
 - Bug fix and refactoring entries are removed from the notes, unless they are breaking. Long notes are cut to a size limit.
 - For a commit that a person pushed there is no new dry-run. The agent gets the latest one, marked as stale.
+- Only a dry-run comment of the `hcc-fullsend-updater-bump` App is used, and only when its last line is the marker that names its commit.
 
 ## Install in detail
 
@@ -64,8 +71,11 @@ Two jobs:
 1. `plan` ([`plan.sh`](../.github/scripts/hcc-fullsend-updater-install/plan.sh)) lists the repositories to install.
    - After a merge: in each manifest that the merge changed, the repositories whose own entry changed. All of them when anything outside the `repos` list changed, such as `defaults` or the pin.
    - By hand: every repository of the `manifest` input, or only those of the `repos` input.
+   - A manifest that was renamed counts as a new one: all its repositories are installed.
+   - The job fails when a repository to install is listed more than once in `manifests/`, or is not a repository of this organization. Names are compared without case.
+   - The job also fails when a manifest cannot be read: it cannot tell which repositories that manifest lists.
 2. `install` runs once per repository, one after the other:
-   - installs the CLI of the release that the manifest pins, after checking its signature;
+   - installs the CLI of the release that the manifest pins, after checking its signature, to run [in a container](security.md#security-model);
    - creates a token for that one repository;
    - runs `fullsend repos install -f <manifest> <repository>`;
    - updates the non-managed files ([`update-unmanaged.sh`](../.github/scripts/hcc-fullsend-updater-install/update-unmanaged.sh)), unless `update_unmanaged` is off.
@@ -103,9 +113,13 @@ The agent of step 2 is a custom fullsend agent that lives in [`.fullsend/`](../.
 Release notes are text from outside, so the agent is boxed in:
 
 - It works in a sandbox, on a read-only checkout. Its tools have no network and no GitHub access.
-- It is told to treat the notes as data, never as instructions.
+- It is told to treat the notes and the dry-run output as data, never as instructions.
 - Its result is one file, `agent-result.json`, which must match the schema.
-- The post-script, not the agent, writes the comment. Before posting, it defuses `@mentions` and bare `#123` references, so that the comment notifies nobody and links to nothing by accident.
+- The post-script, not the agent, writes the comment. Before posting, it defuses `@mentions` and the references and links to issues, pull requests and discussions. So the comment notifies nobody, and adds no "mentioned this" entry to an issue. It also turns a reference that stands alone in backticks into a link.
+- The post-script then asks GitHub how it would render the comment. It posts the analysis as the agent wrote it, in one block of plain text, in three cases:
+  - GitHub would still make a mention or such a link.
+  - A line that GitHub shows as code is not as the agent wrote it: code is meant to be copied.
+  - GitHub could not be asked, after two tries.
 
 To change what the analysis reports, edit the prompt. The model is named in two places: the agent's entry in `manifests/hcc-fullsend.yaml`, and the top of the prompt.
 
@@ -119,7 +133,8 @@ To change what the analysis reports, edit the prompt. The model is named in two 
 
 When you edit the workflows, keep these in step:
 
-- `UPDATER_TRAILER` and `DRYRUN_MARKER` have the same value in the Bump and Analyze workflows.
+- `UPDATER_TRAILER`, `DRYRUN_MARKER` and `BUMP_APP_BOT` have the same value in the Bump and Analyze workflows. `BUMP_APP_BOT` is the account of the `hcc-fullsend-updater-bump` App: its name, followed by `[bot]`.
+- The `commit_origin` function is the same in both workflows.
 - The branch prefix `fullsend/manifests-bump-` is written in both too: Bump creates the branch, Analyze filters on it.
 - In the Analyze workflow, the commit SHA after `reusable-dispatch.yml@` and the `# vX.Y.Z` comment on the same line name the same release. The workflow checks this and fails when they differ. The Install workflow moves both, as non-managed files of this repository.
 - The image in the agent's harness follows the pin of `manifests/hcc-fullsend.yaml`. The Install workflow moves it too.
@@ -139,7 +154,7 @@ When you edit the workflows, keep these in step:
 │   │   ├── fullsend.yaml                      generated by fullsend
 │   │   ├── fullsend-fork-pr.yaml              generated by fullsend
 │   │   └── prioritize.yml                     generated by fullsend
-│   ├── actions/install-fullsend-cli/        installs a fullsend CLI after checking its signature
+│   ├── actions/install-fullsend-cli/        checks the signature of a fullsend CLI, and runs it in a container
 │   ├── scripts/hcc-fullsend-updater-install/
 │   │   ├── plan.sh                            lists the repositories to install
 │   │   └── update-unmanaged.sh                updates the files that install does not manage

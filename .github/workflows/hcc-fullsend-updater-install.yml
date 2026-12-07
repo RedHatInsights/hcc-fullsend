@@ -7,9 +7,13 @@
 # of hcc-fullsend-updater-bump.yml: merge the manifest, the repositories follow. On a push,
 # only the repositories whose own entry, the defaults or the fullsend_ref pin changed are
 # installed. A manual run installs every repository of a manifest, or of the repos input.
+# A repository that is listed in two manifests, or that belongs to another organization, fails
+# the plan.
 #
 # Each repository is a matrix leg with a token of its own, limited to that repository. The CLI
-# is the release the manifest pins, verified with cosign, so install and manifest agree.
+# is the release the manifest pins, verified with cosign, so install and manifest agree. It
+# runs in a container (see .github/actions/install-fullsend-cli): the job also holds the key
+# of the install App, which the CLI must not reach.
 #
 # Install writes repository variables and secrets before the pull request in the repository is
 # merged. Two things it cannot do from here fail the leg and are printed in the run summary:
@@ -132,6 +136,8 @@ jobs:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           MANIFEST: ${{ matrix.manifest }}
           REPO: ${{ matrix.repo }}
+          # All that the CLI sees of this checkout.
+          FULLSEND_WRITABLE: manifests
         run: |
           set -o pipefail
           args=(-f "${MANIFEST}" "${REPO}")

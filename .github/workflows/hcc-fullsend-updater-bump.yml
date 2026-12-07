@@ -4,6 +4,10 @@
 # manifest on its repositories. The dry-run writes nothing; when it fails the PR
 # is a draft, and the fix is pushed to the PR branch.
 #
+# A release is proposed once it is 3 days old and still the latest: a manual run can change
+# the number of days (min_release_age_days). A manifest that pins a newer release than the
+# latest one is never moved back.
+#
 # An open bump PR is skipped when it already bumps to the latest release, bumped
 # again in place when it bumps to an older one and only this workflow's commit is on
 # its branch, and left alone with one comment when a person pushed.
@@ -27,12 +31,18 @@ on:
         description: "Check the bump and print the PR description in the run summary; open no PR"
         type: boolean
         default: true
+      min_release_age_days:
+        description: "Propose the latest release only when it is at least this many days old (0: at once)"
+        type: number
+        default: 3
 
-# Shared with the analysis workflow: keep equal. The trailer marks this workflow's
-# commit (a person's has none); the marker names the commit a dry-run comment ran for.
+# Shared with the analysis workflow: keep equal. The trailer is in the message of this
+# workflow's commit; the marker names the commit a dry-run comment ran for; the bot is the
+# account of the hcc-fullsend-updater-bump App, which authors that commit and that comment.
 env:
   UPDATER_TRAILER: Hcc-Fullsend-Updater-Tag
   DRYRUN_MARKER: "hcc-fullsend-updater:dryrun:head="
+  BUMP_APP_BOT: "hcc-fullsend-updater-bump[bot]"
 
 permissions: {}
 
@@ -63,17 +73,47 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DRY_RUN: ${{ github.event.inputs.dry_run }}
+          # Empty on a scheduled run, which has no inputs.
+          MIN_RELEASE_AGE_DAYS: ${{ github.event.inputs.min_release_age_days }}
         run: |
           # One pin per line, for the github and gitlab forges the manifest has.
           manifest_pins() {
             yq '[.github.fullsend_ref, .gitlab.fullsend_ref] | map(select(. != null)) | .[]' -
           }
-          # True when commit $2 of repo $1 carries the workflow's trailer. No grep -q: gh fails
-          # on a closed pipe.
-          is_workflow_commit() {
-            gh api "repos/$1/commits/$2" --jq .commit.message | grep -F "${UPDATER_TRAILER}: " > /dev/null
+          # Prints who made commit $2 of repo $1: `workflow` when the pr job of this workflow
+          # created it, `person` otherwise. The pr job's commit is authored by the bump App,
+          # committed and signed by GitHub, and has the trailer. A person who amends or rebases
+          # it keeps the author and the trailer, but becomes the committer. Fails when the
+          # commit cannot be read: that must not be taken for a person's commit.
+          commit_origin() {
+            local commit
+            commit=$(gh api "repos/$1/commits/$2") || return 1
+            jq -r --arg bot "${BUMP_APP_BOT}" --arg trailer "${UPDATER_TRAILER}: " '
+              if .author.login == $bot and .committer.login == "web-flow"
+                and .commit.verification.verified == true and (.commit.message | contains($trailer))
+              then "workflow" else "person" end' <<< "${commit}"
           }
-          latest=$(gh release view --repo fullsend-ai/fullsend --json tagName --jq .tagName)
+          # True when release $1 is newer than $2. For vX.Y.Z tags only: sort -V mis-ranks others.
+          ver_gt() {
+            [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" == "$1" ]]
+          }
+          min_age_days="${MIN_RELEASE_AGE_DAYS:-3}"
+          if ! [[ "${min_age_days}" =~ ^(0|[1-9][0-9]{0,3})$ ]]; then
+            printf '::error::min_release_age_days must be a whole number of days: %q\n' "${min_age_days}"
+            exit 1
+          fi
+          release=$(gh release view --repo fullsend-ai/fullsend --json tagName,publishedAt)
+          latest=$(jq -r .tagName <<< "${release}")
+          # The tag goes into commands, titles and searches below: only a plain release tag
+          # may pass.
+          if ! [[ "${latest}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            printf '::error::the latest fullsend release has an unexpected tag: %q\n' "${latest}"
+            exit 1
+          fi
+          # A release is proposed once it is old enough and still the latest. That leaves
+          # time to notice a bad release, and a release that is replaced within days gets no
+          # pull request.
+          age_hours=$(jq '(now - (.publishedAt | fromdateiso8601)) / 3600 | floor' <<< "${release}")
           matrix='[]'
           for f in manifests/*.yaml manifests/*.yml; do
             [[ -f "${f}" ]] || continue
@@ -83,6 +123,20 @@ jobs:
               echo "${f}: already pins ${latest}"
               continue
             fi
+            # Never a downgrade: the latest release is older than a pin when a newer release
+            # was withdrawn, or when an older line got the latest release.
+            ahead=''
+            while read -r pin; do
+              if [[ "${pin}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && ver_gt "${pin}" "${latest}"; then ahead="${pin}"; fi
+            done <<< "${pins}"
+            if [[ -n "${ahead}" ]]; then
+              echo "::warning::${f}: pins ${ahead}, which is newer than the latest release ${latest}: not proposed"
+              continue
+            fi
+            if (( age_hours < min_age_days * 24 )); then
+              echo "::notice::${f}: ${latest} was published ${age_hours} hours ago, not proposed before it is ${min_age_days} days old"
+              continue
+            fi
             name=$(basename "${f}")
             branch="fullsend/manifests-bump-${name%.*}"
             head_oid=''
@@ -90,9 +144,11 @@ jobs:
               --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')
             if [[ -z "${pr}" ]]; then
               # A PR closed without merging is a decision: not proposed again.
-              declined=$(gh pr list --repo "${GITHUB_REPOSITORY}" --head "${branch}" --state closed \
-                --json isCrossRepository,mergedAt,title \
-                --jq "[.[] | select((.isCrossRepository | not) and .mergedAt == null and (.title | contains(\"to ${latest} in \")))] | length")
+              # The tag is given to jq as data, never as a part of its program.
+              closed=$(gh pr list --repo "${GITHUB_REPOSITORY}" --head "${branch}" --state closed \
+                --json isCrossRepository,mergedAt,title)
+              declined=$(jq --arg title "to ${latest} in " \
+                '[.[] | select((.isCrossRepository | not) and .mergedAt == null and (.title | contains($title)))] | length' <<< "${closed}")
               if [[ "${declined}" -gt 0 ]]; then
                 echo "${f}: the PR for ${latest} was closed without merging, not proposed again"
                 continue
@@ -107,8 +163,12 @@ jobs:
                 echo "${f}: PR #${pr} already bumps to ${latest}"
                 continue
               fi
-              # The workflow's commit has the trailer; a person's does not.
-              if ! is_workflow_commit "${GITHUB_REPOSITORY}" "${head_oid}"; then
+              # Only a commit that this workflow created is replaced.
+              if ! origin=$(commit_origin "${GITHUB_REPOSITORY}" "${head_oid}"); then
+                echo "::error::${f}: could not read the head commit of PR #${pr}"
+                exit 1
+              fi
+              if [[ "${origin}" != workflow ]]; then
                 notice="<!-- hcc-fullsend-updater:newer:${latest} -->"
                 if [[ "${DRY_RUN}" == true ]]; then
                   echo "${f}: dry run, no comment on PR #${pr}"
@@ -150,33 +210,19 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-
-      # The CLI runs with App tokens: verify the cosign signature of the release's checksums
-      # (a checksum alone ships in the same release), then the archive.
-      - name: Install the latest fullsend CLI
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.poll.outputs.tag }}
-        run: |
-          dl="${RUNNER_TEMP}/fullsend-release"
-          gh release download "${TAG}" --repo fullsend-ai/fullsend --dir "${dl}" \
-            --pattern 'fullsend_*_linux_amd64.tar.gz' --pattern checksums.txt --pattern checksums.txt.sigstore.json
-          cosign verify-blob "${dl}/checksums.txt" \
-            --bundle "${dl}/checksums.txt.sigstore.json" \
-            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-            --certificate-identity "https://github.com/fullsend-ai/fullsend/.github/workflows/release.yml@refs/tags/${TAG}"
-          archive=$(basename "${dl}"/fullsend_*_linux_amd64.tar.gz)
-          (cd "${dl}" && awk -v a="${archive}" '$2 == a' checksums.txt | sha256sum -c -)
-          mkdir -p "${RUNNER_TEMP}/fullsend"
-          tar -xzf "${dl}/${archive}" -C "${RUNNER_TEMP}/fullsend" fullsend
-          echo "${RUNNER_TEMP}/fullsend" >> "${GITHUB_PATH}"
+      # The signature of the release is checked, and `fullsend` then runs the CLI in a
+      # container: this job also holds the key of the dry-run App, which the CLI must not
+      # reach. The CLI sees FULLSEND_WRITABLE and nothing else of this checkout.
+      - uses: ./.github/actions/install-fullsend-cli
+        with:
+          tag: ${{ needs.poll.outputs.tag }}
 
       - name: Bump the fullsend_ref pins
         id: bump
         env:
           TAG: ${{ needs.poll.outputs.tag }}
           MANIFEST: ${{ matrix.manifest }}
+          FULLSEND_WRITABLE: manifests
         run: |
           # GitHub and GitLab repositories have their own pin.
           for forge in github gitlab; do
@@ -216,8 +262,15 @@ jobs:
           TAG: ${{ needs.poll.outputs.tag }}
           MANIFEST: ${{ matrix.manifest }}
           BRANCH: ${{ matrix.branch }}
+          FULLSEND_WRITABLE: manifests
         run: |
           if out=$(fullsend repos install -f "${MANIFEST}" --dry-run 2>&1); then status=passed; failed=false; else status=FAILED; failed=true; fi
+          # The CLI wrote this file. A symbolic link would make the copy below publish
+          # another file of the runner.
+          if [[ -L "${MANIFEST}" || ! -f "${MANIFEST}" ]]; then
+            echo "::error::${MANIFEST} is not a regular file any more"
+            exit 1
+          fi
           # A short summary; the dry-run and the analysis are comments.
           {
             echo "Bumps \`fullsend_ref\` to \`${TAG}\` in \`${MANIFEST}\`."
@@ -232,7 +285,11 @@ jobs:
               echo "The dry-run passed. It cannot tell a change of behavior from a valid configuration: read the analysis before merging."
             fi
           } > "${RUNNER_TEMP}/result/body.md"
-          printf '### Dry-run of `fullsend repos install`: %s\n\n````\n%s\n````\n' "${status}" "${out:0:30000}" > "${RUNNER_TEMP}/result/dryrun.md"
+          # The fence is longer than any run of backticks in the output, so that no line of the
+          # output can close it.
+          fence='````'
+          while [[ "${out}" == *"${fence}"* ]]; do fence+='`'; done
+          printf '### Dry-run of `fullsend repos install`: %s\n\n%s\n%s\n%s\n' "${status}" "${fence}" "${out:0:30000}" "${fence}" > "${RUNNER_TEMP}/result/dryrun.md"
           cat "${RUNNER_TEMP}/result/body.md" "${RUNNER_TEMP}/result/dryrun.md" >> "${GITHUB_STEP_SUMMARY}"
           cp "${MANIFEST}" "${RUNNER_TEMP}/result/manifest.yaml"
           echo "${failed}" > "${RUNNER_TEMP}/result/failed"
@@ -313,10 +370,37 @@ jobs:
           api="repos/${GITHUB_REPOSITORY}"
           title="chore: bump fullsend_ref to ${TAG} in ${MANIFEST}"
           base_sha="${GITHUB_SHA}"
-          # Move the branch only if nobody pushed since poll looked at it.
-          if [[ -n "${PR}" && "$(gh api "${api}/git/ref/heads/${BRANCH}" --jq .object.sha)" != "${EXPECTED_HEAD}" ]]; then
-            echo "::warning::${BRANCH} moved since poll looked at it (a person pushed): not refreshed"
-            exit 0
+          # Prints the commit that the bump branch points to, and nothing when the branch does
+          # not exist. GitHub answers with an empty list for a missing branch, so no error is
+          # read as "missing": a lookup that fails is an error. The list also holds the
+          # branches whose name starts with this one, so only the exact name is kept.
+          branch_head() {
+            local refs
+            refs=$(gh api "${api}/git/matching-refs/heads/${BRANCH}") || return 1
+            jq -r --arg ref "refs/heads/${BRANCH}" '.[] | select(.ref == $ref) | .object.sha' <<< "${refs}"
+          }
+          # Move the branch only if nobody pushed since poll looked at it. This first look saves
+          # the work below; the move itself checks again. The lookup is an assignment of its
+          # own: when it fails, the step fails, and the failure is not taken for a push.
+          if [[ -n "${PR}" ]]; then
+            now=$(branch_head)
+            # The pull request was merged or closed in the meantime, and its branch deleted.
+            if [[ -z "${now}" ]]; then
+              echo "::warning::${BRANCH} was deleted since poll looked at it: not refreshed"
+              exit 0
+            fi
+            if [[ "${now}" != "${EXPECTED_HEAD}" ]]; then
+              echo "::warning::${BRANCH} moved since poll looked at it (a person pushed): not refreshed"
+              exit 0
+            fi
+            # Or it was closed and its branch was kept. It is left as it is: with the title of
+            # this release, poll would later read it as a refusal of this release. Its state
+            # is read in an assignment of its own, so a failure is not taken for a closed PR.
+            state=$(gh pr view "${PR}" --json state --jq .state)
+            if [[ "${state}" != OPEN ]]; then
+              echo "::warning::PR #${PR} is no longer open (${state,,}): not refreshed"
+              exit 0
+            fi
           fi
           # The commit is built first and the branch is pointed at it in one step. A branch
           # reset to the base commit first has no commit ahead of the base for a moment, and
@@ -332,9 +416,38 @@ jobs:
           head=$(jq -n --arg message "${title}"$'\n\n'"${UPDATER_TRAILER}: ${TAG}" --arg tree "${tree}" --arg parent "${base_sha}" \
             '{message: $message, tree: $tree, parents: [$parent]}' \
             | gh api -X POST "${api}/git/commits" --input - --jq .sha)
-          # Create the branch, or move an existing one.
-          gh api -X POST "${api}/git/refs" -f ref="refs/heads/${BRANCH}" -f sha="${head}" > /dev/null 2>&1 \
-            || gh api -X PATCH "${api}/git/refs/heads/${BRANCH}" -f sha="${head}" -F force=true > /dev/null
+          if [[ -n "${PR}" ]]; then
+            # An open PR. GitHub moves the branch only if it is still at the commit that poll
+            # saw: updateRefs with beforeOid compares and moves in one step, so a push that
+            # lands while this job runs is never overwritten.
+            repo_id=$(gh api "${api}" --jq .node_id)
+            if ! moved=$(jq -n --arg repo "${repo_id}" --arg ref "refs/heads/${BRANCH}" --arg before "${EXPECTED_HEAD}" --arg after "${head}" \
+              '{
+                query: "mutation($input: UpdateRefsInput!) { updateRefs(input: $input) { clientMutationId } }",
+                variables: { input: { repositoryId: $repo, refUpdates: [{name: $ref, beforeOid: $before, afterOid: $after, force: true}] } }
+              }' | gh api graphql --input - 2>&1); then
+              # Refused. When the branch is gone, the pull request was merged or closed. When
+              # it is not where poll saw it, a person pushed. When it cannot be read, nobody
+              # knows: that is an error too.
+              if now=$(branch_head); then
+                if [[ -z "${now}" ]]; then
+                  echo "::warning::${BRANCH} was deleted while this job ran: not refreshed"
+                  exit 0
+                fi
+                if [[ "${now}" != "${EXPECTED_HEAD}" ]]; then
+                  echo "::warning::${BRANCH} moved while this job ran (a person pushed): not refreshed"
+                  exit 0
+                fi
+              fi
+              echo "::error::could not move ${BRANCH}: ${moved}"
+              exit 1
+            fi
+          else
+            # No open PR: the branch is created, or one that a closed PR left behind is taken
+            # over as it is.
+            gh api -X POST "${api}/git/refs" -f ref="refs/heads/${BRANCH}" -f sha="${head}" > /dev/null 2>&1 \
+              || gh api -X PATCH "${api}/git/refs/heads/${BRANCH}" -f sha="${head}" -F force=true > /dev/null
+          fi
           pr="${PR}"
           if [[ -n "${pr}" ]]; then
             gh pr edit "${pr}" --title "${title}" --body-file "${RUNNER_TEMP}/result/body.md"
