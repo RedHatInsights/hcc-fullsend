@@ -1,4 +1,5 @@
 # The last matching pattern wins: the admins own everything, except the manifests with their own owner.
 * @RedHatInsights/integrations-admins
 
+/manifests/hcc-experience-ui.yaml @RedHatInsights/experience-ui-committers @gwenneg
 /manifests/hcc-integrations.yaml @RedHatInsights/integrations-committers

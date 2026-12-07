@@ -3,8 +3,8 @@
 #
 # `fullsend repos install` generates the repository's fullsend files,
 # variables and secrets from this file: change settings here, not there.
-# List a repository in one manifest only (hcc-integrations.yaml covers the
-# other HCC repositories).
+# List a repository in one manifest only (the other manifests cover the other
+# HCC repositories).
 #
 # To apply a change, merge it: the Install workflow
 # (.github/workflows/hcc-fullsend-updater-install.yml) runs `fullsend repos install`
