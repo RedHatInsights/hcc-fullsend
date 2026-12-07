@@ -25,7 +25,9 @@ Find what you see in the first column.
 
 | What you see | Why | What to do |
 |---|---|---|
-| Install fails with `install changed manifests/…`. | Install wrote into the manifest. | Open a pull request with the diff shown under **Commit this change** in the run summary. |
+| Install fails at **Check the manifest changes** with `… is not in a pull request`. | Install wrote something into the manifest that the workflow does not record by itself: a change that is not a new `trace_context` of the repository it installed, a `trace_context` that replaced the one the entry had, or a block whose key ID the `install` job could not read. The error says which. | Read the change shown under **Commit this change** in the run summary. If it is right, make it in the manifest and open a pull request. |
+| The run summary says **No pull request for `<repository>`**. | Install wrote a `trace_context` into the manifest, but the repository does not hold its key ID: install failed, as on a missing Jira token. | Fix the cause and run install again on the repository: [with the CLI](tasks.md#use-the-cli-on-your-machine) when it uses Jira polling. If the log of install says to keep and commit the manifest it wrote, put the new block shown in the summary into the entry by hand. |
+| Install fails on a repository with `… the repos.yaml entry has no trace_context`. | The pull request that records its `trace_context` is not merged yet. | Merge it. The merge runs install on the repository again. |
 | Install fails on a new repository with Jira polling. | The first install needs a Jira token. | Do the first install [with the CLI](tasks.md#use-the-cli-on-your-machine). |
 | An Install run was cancelled while it waited. | A newer run took its place. | [Run the workflow by hand](tasks.md#run-the-install-workflow-by-hand) for the manifest of the cancelled run. |
 | Install fails with `… is not listed in the selected manifests`. | A name in the `repos` input is in none of the selected manifests. | Fix the name, or the `manifest` input. |

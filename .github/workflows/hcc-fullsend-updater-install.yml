@@ -16,16 +16,25 @@
 # of the install App, which the CLI must not reach.
 #
 # Install writes repository variables and secrets before the pull request in the repository is
-# merged. Two things it cannot do from here fail the leg and are printed in the run summary:
-#   - a first install of a repository with Jira polling needs a Jira token (do that one by hand);
-#   - install may write into the manifest (the trace signing keys of a first install): commit
-#     the diff the summary shows.
+# merged. A first install of a repository with Jira polling needs a Jira token, which this
+# workflow does not have: it fails the leg (do that one by hand).
 #
-# Needs the `hcc-fullsend-updater-install` environment (deployment branches: the default branch
-# only) with INSTALL_APP_CLIENT_ID and INSTALL_APP_PRIVATE_KEY of the hcc-fullsend-updater-install
-# GitHub App: installed on the repositories the manifests list, with write access to contents,
-# pull requests, workflows, secrets and variables. No other workflow uses this App. Do not also
-# store the key as a repository secret: any branch workflow can read those.
+# A first install also writes a trace_context block into the manifest, which install needs on its
+# next run. The install job cannot commit to the default branch: it keeps the manifest that install
+# wrote and the repository's key ID as an artifact, the trace-context job checks them, and the
+# manifest-pr job opens a pull request in this repository that adds the block. A block whose key
+# is not on the repository is skipped. Any other change fails the trace-context job, which prints
+# the change to commit.
+#
+# Needs two environments (deployment branches: the default branch only):
+#   - `hcc-fullsend-updater-install`: INSTALL_APP_CLIENT_ID and INSTALL_APP_PRIVATE_KEY of the
+#     hcc-fullsend-updater-install GitHub App: installed on the repositories the manifests list,
+#     with write access to contents, pull requests, workflows, secrets and variables. No other
+#     workflow uses this App.
+#   - `hcc-fullsend-updater-bump`: BUMP_APP_CLIENT_ID and BUMP_APP_PRIVATE_KEY of the
+#     hcc-fullsend-updater-bump App, which writes contents and pull requests in this repo only.
+#     The Bump workflow uses it too.
+# Do not also store a key as a repository secret: any branch workflow can read those.
 name: "Install: manifest on its repos"
 
 on:
@@ -132,10 +141,12 @@ jobs:
           permission-actions-variables: write
 
       - name: Install the repository
+        id: install
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
           MANIFEST: ${{ matrix.manifest }}
           REPO: ${{ matrix.repo }}
+          NAME: ${{ matrix.name }}
           # All that the CLI sees of this checkout.
           FULLSEND_WRITABLE: manifests
         run: |
@@ -149,21 +160,50 @@ jobs:
             echo
             printf '````\n%s\n````\n' "$(head -c 30000 "${RUNNER_TEMP}/install.log")"
           } >> "${GITHUB_STEP_SUMMARY}"
-          # Install records what it generated in the manifest (trace signing keys). The
-          # workflow cannot commit to the default branch: a person does.
-          manifest_diff=$(git diff -- "${MANIFEST}")
-          if [[ -n "${manifest_diff}" ]]; then
-            {
-              echo "### Commit this change to \`${MANIFEST}\`"
-              echo
-              echo "Install wrote it while installing \`${REPO}\`; it is not in the repository yet."
-              echo
-              printf '````diff\n%s\n````\n' "${manifest_diff}"
-            } >> "${GITHUB_STEP_SUMMARY}"
-            echo "::error::install changed ${MANIFEST}: commit the diff of the run summary"
-            status=1
+          # Install records what it generated in the manifest (the trace_context of a first
+          # install). This job cannot commit to the default branch: it keeps the manifest that
+          # install wrote, even when install failed, for the trace-context job.
+          if ! git diff --quiet -- "${MANIFEST}"; then
+            # The CLI wrote this file. A symbolic link would make the copy below publish
+            # another file of the runner.
+            if [[ -L "${MANIFEST}" || ! -f "${MANIFEST}" ]]; then
+              echo "::error::${MANIFEST} is not a regular file any more"
+              exit 1
+            fi
+            mkdir -p "${RUNNER_TEMP}/manifest-change"
+            # A prefix: a name that starts with a dot would make a hidden file, which the upload
+            # drops.
+            cp -- "${MANIFEST}" "${RUNNER_TEMP}/manifest-change/repo-${NAME}.yaml"
+            # The repository's key ID: empty when unset, no file when unreadable. trace-context
+            # uses it to skip a block from a failed install. 3 tries: a lost read blocks the
+            # repository until a person commits the block.
+            var="repos/${REPO}/actions/variables/FULLSEND_TRACE_SIGNING_KEY_ID"
+            for try in 1 2 3; do
+              if key_id=$(gh api "${var}" --jq .value 2> "${RUNNER_TEMP}/key-id.err"); then
+                printf '%s' "${key_id}" > "${RUNNER_TEMP}/manifest-change/repo-${NAME}.key-id"
+                break
+              elif grep -q '(HTTP 404)' "${RUNNER_TEMP}/key-id.err"; then
+                : > "${RUNNER_TEMP}/manifest-change/repo-${NAME}.key-id"
+                break
+              elif [[ "${try}" -eq 3 ]]; then
+                echo "::warning::Cannot read ${var}: $(cat "${RUNNER_TEMP}/key-id.err")"
+              else
+                sleep $((try * 10))
+              fi
+            done
+            echo "changed=true" >> "${GITHUB_OUTPUT}"
+            echo "Install changed \`${MANIFEST}\`: the \"Check the manifest changes\" job checks it." >> "${GITHUB_STEP_SUMMARY}"
           fi
           exit "${status}"
+
+      - name: Keep the manifest change
+        if: ${{ !cancelled() && steps.install.outputs.changed == 'true' && env.DRY_RUN != 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: manifest-change-${{ matrix.name }}
+          path: ${{ runner.temp }}/manifest-change/
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Check out the repository
         if: env.UPDATE_UNMANAGED == 'true'
@@ -184,3 +224,150 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           "${GITHUB_WORKSPACE}/.github/scripts/hcc-fullsend-updater-install/update-unmanaged.sh"
+
+  # Checks what install wrote into the manifests, and builds the manifest of each pull request
+  # (trace-context.sh). It holds no key.
+  trace-context:
+    name: Check the manifest changes
+    needs: [plan, install]
+    # Also after a failed leg: the legs before it may have written a trace_context.
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.matrix != '[]'
+      && github.event.inputs.dry_run != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.check.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # None when install wrote nothing into a manifest. Merged, so one artifact or many give the
+      # same layout.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: manifest-change-*
+          path: ${{ runner.temp }}/changes
+          merge-multiple: true
+
+      # Fails when it refuses a change, after its outputs: the changes that passed still get
+      # their pull request.
+      - name: Check the changes
+        id: check
+        env:
+          MATRIX: ${{ needs.plan.outputs.matrix }}
+          CHANGES: ${{ runner.temp }}/changes
+          RESULT: ${{ runner.temp }}/result
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: .github/scripts/hcc-fullsend-updater-install/trace-context.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && steps.check.outputs.matrix != '' && steps.check.outputs.matrix != '[]' }}
+        with:
+          name: trace-context
+          path: ${{ runner.temp }}/result/
+          if-no-files-found: error
+          retention-days: 1
+
+  # Opens one pull request per manifest with the files of the trace-context job. This job holds
+  # the App that can write to this repo, so it runs no CLI, checks out nothing and reads the
+  # artifact as data only.
+  manifest-pr:
+    name: Open the PR for ${{ matrix.manifest }}
+    needs: trace-context
+    if: >-
+      !cancelled() && needs.trace-context.outputs.matrix != ''
+      && needs.trace-context.outputs.matrix != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.trace-context.outputs.matrix) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: hcc-fullsend-updater-bump
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: trace-context
+          path: ${{ runner.temp }}/result
+
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: pr-token
+        with:
+          client-id: ${{ vars.BUMP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BUMP_APP_PRIVATE_KEY }}
+          # This repo only: it commits the manifest and opens the PR.
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # The manifest becomes one commit on top of the commit the run installed, on a branch of its
+      # own. createCommitOnBranch, as in update-unmanaged.sh: GitHub signs it for an App token.
+      - name: Open the pull request
+        env:
+          GH_TOKEN: ${{ steps.pr-token.outputs.token }}
+          APP_SLUG: ${{ steps.pr-token.outputs.app-slug }}
+          # No checkout in this job: tells gh which repository the PR commands are for.
+          GH_REPO: ${{ github.repository }}
+          MANIFEST: ${{ matrix.manifest }}
+          ID: ${{ matrix.id }}
+          NAMES: ${{ matrix.names }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          # Values from the trace-context job: checked before they reach a path or a command.
+          [[ "${MANIFEST}" =~ ^manifests/[A-Za-z0-9_.-]+\.ya?ml$ ]] || { echo "::error::not a manifest path: ${MANIFEST}"; exit 1; }
+          [[ "${ID}" =~ ^[1-9][0-9]*$ ]] || { echo "::error::not an id: ${ID}"; exit 1; }
+          [[ "${NAMES}" =~ ^[A-Za-z0-9_.-]+(,\ [A-Za-z0-9_.-]+)*$ ]] || { echo "::error::not repository names: ${NAMES}"; exit 1; }
+          dir="${RUNNER_TEMP}/result/${ID}"
+          for f in manifest.yaml body.md; do
+            if [[ -L "${dir}/${f}" || ! -f "${dir}/${f}" ]]; then echo "::error::missing or not a file: ${f}"; exit 1; fi
+          done
+          # GitHub refuses titles over 256 characters: count the repositories, the body names them.
+          count=$(tr -cd ',' <<< "${NAMES}" | wc -c)
+          if [[ "${count}" -eq 0 ]]; then what="${NAMES}"; else what="$((count + 1)) repositories"; fi
+          title="fix: record the trace_context of ${what} in ${MANIFEST}"
+          # The hash of the manifest in the branch name: a re-run with the same result reuses the
+          # branch and the pull request, and a different result gets its own.
+          hash=$(sha256sum "${dir}/manifest.yaml" | cut -c1-12)
+          branch="hcc-fullsend-updater/trace-context-${GITHUB_RUN_ID}-${MANIFEST#manifests/}-${hash}"
+          # Only a pull request of this App from this repository: a fork can use the same branch
+          # name. Found also when merged, after its branch was deleted.
+          url=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?head=${GITHUB_REPOSITORY_OWNER}:${branch}&state=all" \
+            | jq -r --arg login "${APP_SLUG}[bot]" '[.[] | select(.user.login == $login)][0].html_url // ""')
+          if [[ -n "${url}" ]]; then
+            echo "Already opened by an earlier attempt: ${url}" | tee -a "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+          # Only a 404 means no branch: any other error stops the step.
+          if head=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/${branch}" --jq .object.sha 2> "${RUNNER_TEMP}/ref.err"); then
+            :
+          elif grep -q '(HTTP 404)' "${RUNNER_TEMP}/ref.err"; then
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/git/refs" -f ref="refs/heads/${branch}" -f sha="${GITHUB_SHA}" > /dev/null
+            head="${GITHUB_SHA}"
+          else
+            echo "::error::Cannot read the branch ${branch}: $(cat "${RUNNER_TEMP}/ref.err")"
+            exit 1
+          fi
+          # Still at GITHUB_SHA: no commit yet.
+          if [[ "${head}" == "${GITHUB_SHA}" ]]; then
+            # Through a file: a manifest may exceed the argument size limit.
+            base64 -w0 "${dir}/manifest.yaml" > "${RUNNER_TEMP}/manifest.b64"
+            jq -n --arg repo "${GITHUB_REPOSITORY}" --arg branch "${branch}" --arg oid "${GITHUB_SHA}" \
+              --arg headline "${title}" --arg path "${MANIFEST}" --rawfile contents "${RUNNER_TEMP}/manifest.b64" \
+              '{
+                query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
+                variables: { input: {
+                  branch: { repositoryNameWithOwner: $repo, branchName: $branch },
+                  message: { headline: $headline },
+                  expectedHeadOid: $oid,
+                  fileChanges: { additions: [{ path: $path, contents: $contents }] }
+                } }
+              }' | gh api graphql --input - > /dev/null
+          fi
+          url=$(gh pr create --head "${branch}" --base "${DEFAULT_BRANCH}" --title "${title}" --body-file "${dir}/body.md")
+          echo "Opened ${url}" | tee -a "${GITHUB_STEP_SUMMARY}"
