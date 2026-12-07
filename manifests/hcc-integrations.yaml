@@ -226,6 +226,17 @@ github:
               query: 'labels = "repo:RedHatInsights/scheduler" AND statusCategory != Done ORDER BY updated DESC'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-1084496044
+    - name: RedHatInsights/scheduler-ui
+      config:
+        tracker:
+          jira:
+            base_url: https://redhat.atlassian.net
+            project: RHCLOUD
+            poll:
+              enabled: true
+              query: 'labels = "repo:RedHatInsights/scheduler-ui" AND statusCategory != Done ORDER BY updated DESC'
+        inference:
+          wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-1205670487
     - name: RedHatInsights/sources-api-go
       config:
         tracker:
