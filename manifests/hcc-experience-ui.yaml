@@ -1,0 +1,86 @@
+# fullsend manifest for the Experience UI team's repositories.
+# https://fullsend.sh/docs/guides/getting-started/repo-management
+#
+# `fullsend repos install` generates each repository's fullsend files,
+# variables and secrets from this file: change settings here, not there.
+# List a repository in one manifest only. Shared settings go in `defaults`.
+# `tracker` is replaced as a whole, not merged, so each entry repeats it.
+#
+# To apply a change, merge it: the Install workflow
+# (.github/workflows/hcc-fullsend-updater-install.yml) runs `fullsend repos install`
+# on the repositories that the change touches, and install opens a PR in each of
+# them, to be merged there. To preview a change from its branch:
+#   fullsend repos install -f manifests/hcc-experience-ui.yaml --dry-run
+# Only the first install of a repository with Jira polling is done by hand: it
+# needs a Jira token, which the workflow does not have.
+version: 1
+defaults:
+  inference:
+    auth: vertex-wif
+  config:
+    version: "1"
+    runtime: pi
+    roles:
+      - triage
+      - coder
+      - review
+      - fix
+    agents:
+      - name: triage
+        model: google-vertex/gemini-3.8-flash
+        # Jira-sourced runs don't auto-escalate to code: a Jira issue needs
+        # an explicit "ready-to-code" label or `/fs-code` comment first.
+        harness:
+          overlays:
+            - when: 'has(event.source) && event.source.system == "jira"'
+              env:
+                runner:
+                  TRIAGE_AUTO_CODE: "off"
+                  TRIAGE_AUTO_CODE_CATEGORIES: ""
+                sandbox:
+                  TRIAGE_AUTO_CODE: "off"
+                  TRIAGE_AUTO_CODE_CATEGORIES: ""
+      - name: code
+        model: google-vertex/gemini-3.8-flash
+        harness:
+          env:
+            runner:
+              GITHUB_SIGNED_COMMITS: "true"
+      - name: review
+        model: google-vertex/gemini-3.8-flash
+        # Runs review only when the ready-for-review label is added, or on
+        # /fs-review from a human.
+        trigger: |-
+          (event.entity.kind == "change_proposal"
+            && event.transition.kind == "label_changed"
+            && event.transition.label.name == "ready-for-review"
+            && event.transition.label.action == "added")
+          || (event.transition.kind == "comment_added"
+            && has(event.transition.comment.command)
+            && event.transition.comment.command == "/fs-review"
+            && event.actor.kind == "human"
+            && (event.entity.kind == "change_proposal"
+                || has(event.entity.linked_change_proposal)))
+      - name: fix
+        model: google-vertex/gemini-3.8-flash
+        harness:
+          env:
+            runner:
+              GITHUB_SIGNED_COMMITS: "true"
+    inference:
+      project: firefly-868139
+      region: global
+github:
+  fullsend_ref: v0.58.0
+  repos:
+    - name: RedHatInsights/api-frontend
+      config:
+        tracker:
+          jira:
+            base_url: https://redhat.atlassian.net
+            project: RHCLOUD
+            poll:
+              enabled: true
+              query: 'labels = "repo:RedHatInsights/api-frontend" AND statusCategory != Done ORDER BY updated DESC'
+        inference:
+          wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-197405739
