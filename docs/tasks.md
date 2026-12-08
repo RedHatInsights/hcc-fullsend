@@ -48,10 +48,9 @@ Good to know:
 1. **Get the Apps installed** on the repository: the `hcc-fullsend-updater-install` and `hcc-fullsend-updater-dryrun` GitHub Apps. Without them, the workflows cannot reach it.
 2. **Add an entry** to the manifest of your team. Copy an existing entry, then set its `name`, its `tracker` and its own `inference.wif_provider` (see fullsend's [inference guide](https://fullsend.sh/docs/guides/getting-started/getting-inference)). Delete the `trace_context` block if the copy has one: it belongs to one repository, and install refuses two entries that share one.
 3. **Merge.** The Install workflow runs on the new repository only.
-4. **Finish the first install.** Two things can stop it. Both fail the run and are explained in its summary:
-   - *The repository uses Jira polling.* The first install needs a Jira token, which the workflow does not have. Do this one [with the CLI](#use-the-cli-on-your-machine), then follow its steps for after a first install.
-   - *Install wrote into the manifest* (a `trace_context` block). The workflow cannot commit to `main`. Open a pull request with the diff shown under **Commit this change**.
-5. **The repository merges the pull request** that install opened in it.
+4. **If the repository uses Jira polling,** the first install needs a Jira token, which the workflow does not have. The run fails and says so in its summary. Do this one [with the CLI](#use-the-cli-on-your-machine), then follow its steps for after a first install.
+5. **Merge the `trace_context` pull request.** After a first install by the workflow, it opens a pull request here: `fix: record the trace_context of <repository> in <manifest>`. Until it is merged, install refuses the repository.
+6. **The repository merges the pull request** that install opened in it.
 
 ## Add a manifest
 
@@ -92,7 +91,7 @@ gh workflow run hcc-fullsend-updater-install.yml \
 | `update_unmanaged` | `true` | Also update the fullsend files that install does not manage. See [Install in detail](reference.md#install-in-detail). |
 | `dry_run` | `false` | Run `fullsend repos install --dry-run`, print the other edits, write nothing. |
 
-Run it from `main`: the environment that holds the App key accepts no other branch.
+Run it from `main`: the environments that hold the App keys accept no other branch.
 
 ## Run, skip or pause a bump
 

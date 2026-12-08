@@ -13,7 +13,7 @@ The workflows can write to many repositories, so each part gets as little power 
 | GitHub App and its environment (same name) | Used by | What its token can do | Why it is on its own |
 |---|---|---|---|
 | `hcc-fullsend-updater-dryrun` | Bump, `dryrun` job | Read the listed repositories. It writes nothing. | This job runs the CLI of a release that nobody here has reviewed yet. |
-| `hcc-fullsend-updater-bump` | Bump, `pr` job | Write contents and pull requests, in this repository only. | This job can write here. So it runs no CLI, checks out nothing, and reads the files of the `dryrun` job as data. |
+| `hcc-fullsend-updater-bump` | Bump, `pr` job. Install, `manifest-pr` job. | Write contents and pull requests, in this repository only. | These jobs can write here. So they run no CLI, check out nothing, and read the files of the job before them (`dryrun`, `trace-context`) as data. |
 | `hcc-fullsend-updater-install` | Install, `install` job | Write contents, pull requests, workflows, secrets and variables, in one repository per token. | It has the most power. So each token covers one repository, and no other workflow uses this App. |
 
 Each environment holds two values: the client ID of its App in a variable, and the private key in a secret. Their names start with `DRYRUN_APP_`, `BUMP_APP_` or `INSTALL_APP_`, and end with `CLIENT_ID` or `PRIVATE_KEY`.
@@ -29,6 +29,7 @@ Each environment holds two values: the client ID of its App in a variable, and t
 - **No model key.** The agent signs in to the model provider with the short-lived GitHub identity token of the run (Workload Identity Federation).
 - **Pull request content is data.** The Analyze workflow checks out the base branch, never the pull request. It reads the dry-run only from comments posted by the `hcc-fullsend-updater-bump` App, because anyone can comment on a public pull request.
 - **A push to an open bump pull request is never overwritten.** The Bump workflow replaces a commit only when the `hcc-fullsend-updater-bump` App is its author and GitHub committed and signed it. It moves the branch of an open pull request only if the branch is still at that commit.
+- **Checked manifest changes.** The Install workflow opens a pull request with what install wrote into a manifest only when it is a new `trace_context` of the repository it installed, and the repository holds its key. A block whose key is not on the repository gets no pull request. Any other change fails the run, for a person to commit.
 - **One manifest per repository.** The Install workflow refuses a repository that is listed more than once, or that belongs to another organization. So the owners of one manifest cannot change the settings of a repository of another manifest.
 - **Checked names.** Manifest paths, repository names and release tags are checked against strict patterns before they reach a command.
 
@@ -65,7 +66,7 @@ How to check each key:
 |---|---|---|
 | `hcc-fullsend-updater-install` | [Run the Install workflow by hand](tasks.md#run-the-install-workflow-by-hand) with `dry_run` on and one repository in `repos`. It writes nothing. | The `Install <repository>` job passes. |
 | `hcc-fullsend-updater-dryrun` | [Run the Bump workflow by hand](tasks.md#run-skip-or-pause-a-bump) and keep `dry_run` on. It opens nothing. | The `Dry-run <manifest>` job passes. If that job is skipped, the key was not used, and the log of the `poll` job says why. When the latest release is less than 3 days old, run the workflow again with `min_release_age_days` set to `0`. For any other reason, check the next run where the job is not skipped. |
-| `hcc-fullsend-updater-bump` | There is no check without an effect: the key is used only when a bump pull request is opened or refreshed. Check the next run that does it. | The `Open the PR for <manifest>` job passes. |
+| `hcc-fullsend-updater-bump` | There is no check without an effect: the key is used only when a bump pull request is opened or refreshed, or when the Install workflow opens a `trace_context` pull request. Check the next run that does one of them. | The `Open the PR for <manifest>` job of that workflow passes. |
 
 Good to know:
 
