@@ -84,3 +84,9 @@ github:
               query: 'labels = "repo:RedHatInsights/api-frontend" AND statusCategory != Done ORDER BY updated DESC'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-197405739
+        trace_context:
+          installation_id: 8d9b60a9d772d0e019e971935c7480c0
+          signing_key:
+            secret: FULLSEND_TRACE_SIGNING_KEY
+          verification_keys:
+            active: EAOSEKRPoe/8yUDEzhg80E2ef1ELsB3VrTKz1MR0cZM=
