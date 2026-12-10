@@ -19,6 +19,9 @@
 # merged. A first install of a repository with Jira polling needs a Jira token, which this
 # workflow does not have: it fails the leg (do that one by hand).
 #
+# After install, the review-guide step comments on the install pull request: what it changes and
+# what to check before merging.
+#
 # A first install also writes a trace_context block into the manifest, which install needs on its
 # next run. The install job cannot commit to the default branch: it keeps the manifest that install
 # wrote and the repository's key ID as an artifact, the trace-context job checks them, and the
@@ -111,6 +114,8 @@ jobs:
     environment: hcc-fullsend-updater-install
     permissions:
       contents: read
+      # The review guide reads pull requests here and their comments.
+      pull-requests: read
     env:
       DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.dry_run == 'true' }}
       # A push has no inputs: the non-managed files are updated unless a manual run says no.
@@ -215,6 +220,7 @@ jobs:
           persist-credentials: false
 
       - name: Update the non-managed files
+        id: unmanaged
         if: env.UPDATE_UNMANAGED == 'true'
         working-directory: target
         env:
@@ -224,6 +230,27 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           "${GITHUB_WORKSPACE}/.github/scripts/hcc-fullsend-updater-install/update-unmanaged.sh"
+
+      # Runs even when the update of the non-managed files failed: the guide then says to wait.
+      # A failure here shows as an error but does not fail the leg.
+      - name: Comment the review guide
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && env.DRY_RUN != 'true' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          APP_BOT: ${{ steps.token.outputs.app-slug }}[bot]
+          REPO: ${{ matrix.repo }}
+          TAG: ${{ matrix.tag }}
+          MANIFEST: ${{ matrix.manifest }}
+          UNMANAGED_OUTCOME: ${{ env.UPDATE_UNMANAGED == 'true' && steps.unmanaged.outcome || 'off' }}
+          # The review App, which posts the release analysis.
+          ANALYSIS_BOT: ${{ vars.FULLSEND_APP_SET || 'fullsend-ai' }}-review[bot]
+          EVENT_NAME: ${{ github.event_name }}
+          SOURCE_REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.sha }}
+          SOURCE_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: .github/scripts/hcc-fullsend-updater-install/review-guide.sh
 
   # Checks what install wrote into the manifests, and builds the manifest of each pull request
   # (trace-context.sh). It holds no key.

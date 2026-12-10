@@ -44,8 +44,8 @@ New here? Read [How it works](#how-it-works), then [Manifests](#manifests). Here
 1. **Bump.** Every day, the [Bump workflow](.github/workflows/hcc-fullsend-updater-bump.yml) checks the latest fullsend release. Once that release is 3 days old, it opens a pull request for each manifest that is behind, which moves the manifest's pin (`fullsend_ref`). It also posts a **dry-run**: what `fullsend repos install` would do, with nothing written.
 2. **Analyze.** The [Analyze workflow](.github/workflows/hcc-fullsend-updater-analysis.yml) gives the release notes, the manifest and the dry-run to a model. The model comments what the release requires in the manifest, what will change, and which new options it brings.
 3. **Merge.** The pull request is reviewed, fixed if needed, and merged. A change that you make to a manifest yourself joins here.
-4. **Install.** The merge starts the [Install workflow](.github/workflows/hcc-fullsend-updater-install.yml). It runs `fullsend repos install` on each repository whose settings changed, which opens or updates a pull request there. At the first install of a repository, it also opens a pull request here that records the repository's `trace_context` in the manifest.
-5. **Adopt.** Each repository approves and merges that pull request. It now runs the new setup.
+4. **Install.** The merge starts the [Install workflow](.github/workflows/hcc-fullsend-updater-install.yml). It runs `fullsend repos install` on each repository whose settings changed, which opens or updates a pull request there. It then comments on that pull request what it changes and what to check before merging. At the first install of a repository, it also opens a pull request here that records the repository's `trace_context` in the manifest.
+5. **Adopt.** Each repository approves and merges that pull request, with the help of the comment of step 4. It now runs the new setup.
 
 Steps 3 and 5 are done by people or by agents. No workflow here approves or merges a pull request: each repository decides how its pull requests are approved and merged.
 
