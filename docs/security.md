@@ -14,7 +14,7 @@ The workflows can write to many repositories, so each part gets as little power 
 |---|---|---|---|
 | `hcc-fullsend-updater-dryrun` | Bump, `dryrun` job | Read the listed repositories. It writes nothing. | This job runs the CLI of a release that nobody here has reviewed yet. |
 | `hcc-fullsend-updater-bump` | Bump, `pr` job. Install, `manifest-pr` job. | Write contents and pull requests, in this repository only. | These jobs can write here. So they run no CLI, check out nothing, and read the files of the job before them (`dryrun`, `trace-context`) as data. |
-| `hcc-fullsend-updater-install` | Install, `install` job | Write contents, pull requests, workflows, secrets and variables, in one repository per token. | It has the most power. So each token covers one repository, and no other workflow uses this App. |
+| `hcc-fullsend-updater-install` | Install, `install` and `guidance-post` jobs. | `install`: write contents, pull requests, workflows, secrets and variables, in one repository per token. `guidance-post`: write pull requests only, in one repository per token. | It has the most power. So each token covers one repository. The `guidance-post` job asks for the one right that a comment needs: it runs no CLI, checks out only this repository, and reads the result of the agent as data. |
 
 Each environment holds two values: the client ID of its App in a variable, and the private key in a secret. Their names start with `DRYRUN_APP_`, `BUMP_APP_` or `INSTALL_APP_`, and end with `CLIENT_ID` or `PRIVATE_KEY`.
 
@@ -29,6 +29,11 @@ Each environment holds two values: the client ID of its App in a variable, and t
 - **No model key.** The agent signs in to the model provider with the short-lived GitHub identity token of the run (Workload Identity Federation).
 - **Pull request content is data.** The Analyze workflow checks out the base branch, never the pull request. It reads the dry-run only from comments posted by the `hcc-fullsend-updater-bump` App, because anyone can comment on a public pull request.
 - **A review guide from trusted sources.** The comment that the Install workflow posts in a repository quotes a release analysis only from a comment of fullsend's review App, for the merged commit of a bump pull request. It quotes none that was posted as plain text: such a text still holds mentions and references. Before it quotes a part, it asks GitHub how the part renders, and only links the analysis when GitHub would make a mention or a link to an issue, a pull request or a discussion. It reads this repository with the run's own read-only token, not with an App.
+- **AI guidance kept away from the keys.** The Install workflow gives a model the code of a listed repository, which the owners of this repository did not write.
+  - The agent runs in a job that holds no App key, in a sandbox: its tools have no network and no GitHub access. The scripts of the agent get a read-only token. The job itself can write to this repository, because the workflow grants it what fullsend's reusable workflow declares. No token of that job covers another repository: fullsend's mint gives a repository a token for itself only.
+  - The repository is cloned without a token, and nothing from it runs: Git reads no configuration of the runner there, so no filter runs, and no submodule is fetched. A symbolic link is written as a plain file.
+  - The `guidance-post` job publishes only a result that the validation script passed for that pull request and commit, with each cited line found in the clone. It builds the comment from the fields of that result, shows cited lines as code, and treats the prose as the release analysis is treated: no mention, and no link to an issue, a pull request or a discussion.
+  - It posts one comment per head commit of a pull request. It posts only on a pull request that the `hcc-fullsend-updater-install` App opened from an install branch, in a repository of a manifest.
 - **A push to an open bump pull request is never overwritten.** The Bump workflow replaces a commit only when the `hcc-fullsend-updater-bump` App is its author and GitHub committed and signed it. It moves the branch of an open pull request only if the branch is still at that commit.
 - **Checked manifest changes.** The Install workflow opens a pull request with what install wrote into a manifest only when it is a new `trace_context` of the repository it installed, and the repository holds its key. A block whose key is not on the repository gets no pull request. Any other change fails the run, for a person to commit.
 - **One manifest per repository.** The Install workflow refuses a repository that is listed more than once, or that belongs to another organization. So the owners of one manifest cannot change the settings of a repository of another manifest.
@@ -71,11 +76,11 @@ How to check each key:
 
 Good to know:
 
-- **A wrong key fails the job that uses it,** at its `actions/create-github-app-token` step. Nothing else is harmed. Fix the secret and run the workflow again.
+- **A wrong key fails the job that uses it,** at its `actions/create-github-app-token` step. Fix the secret and run the workflow again. When the AI guidance is on, a wrong key of `hcc-fullsend-updater-install` also fails the `guidance-post` jobs.
 - **When you cannot check a key at once,** keep the old key until the first run that passes, then delete it.
 - **If a key may have leaked,** do not wait for a check. Do steps 1, 2 and 4 right away.
 
 > [!WARNING]
 > Store a key in the secret of its environment and nowhere else. Never add it as a repository secret: a workflow on any branch can read those. Keep each environment open to the default branch only.
 
-This section covers the three Apps only. The Analyze workflow and the fullsend agents use none of these keys. The `FULLSEND_*` variables and secrets of a repository are written by `fullsend repos install`.
+This section covers the three Apps only. The Analyze workflow and the fullsend agents use none of these keys. Of the AI guidance jobs, only `guidance-post` uses one: the key of `hcc-fullsend-updater-install`. The `FULLSEND_*` variables and secrets of a repository are written by `fullsend repos install`.

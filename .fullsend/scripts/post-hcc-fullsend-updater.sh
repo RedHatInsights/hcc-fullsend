@@ -104,7 +104,7 @@ render() {
 # Succeeds when the HTML on stdin holds a mention, or a link to an issue, a pull request or
 # a discussion. A link to a commit is not counted: it notifies nobody and adds no entry.
 has_references() {
-  grep -qiE 'class="[^"]*(user-mention|team-mention|issue-link)|href="https?://(www\.)?github\.com/[^"]*/(issues|pull|discussions)/[0-9]'
+  grep -qiE 'class="[^"]*(user-mention|team-mention|issue-link)|href="https?://(www\.)?github\.com/[^/"]+/[^/"]+/(issues|pull|discussions)/[0-9]'
 }
 
 # Succeeds when each line that GitHub shows as code, in the HTML on stdin, is in the text $1

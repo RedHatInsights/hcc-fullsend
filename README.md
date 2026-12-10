@@ -34,6 +34,7 @@ New here? Read [How it works](#how-it-works), then [Manifests](#manifests). Here
 | Bring in another team | [Add a manifest](docs/tasks.md#add-a-manifest) |
 | Apply a manifest now, or preview what it would change | [Run the Install workflow by hand](docs/tasks.md#run-the-install-workflow-by-hand) |
 | Check for a release now, skip one, or pause the daily check | [Run, skip or pause a bump](docs/tasks.md#run-skip-or-pause-a-bump) |
+| Turn the AI guidance of install pull requests on or off, or try it | [Turn on, try or pause the AI guidance](docs/tasks.md#turn-on-try-or-pause-the-ai-guidance) |
 | Run fullsend from my machine | [Use the CLI on your machine](docs/tasks.md#use-the-cli-on-your-machine) |
 | Find out why something failed | [Troubleshooting](docs/troubleshooting.md) |
 | Know exactly what each workflow does | [Reference](docs/reference.md) |
@@ -44,8 +45,8 @@ New here? Read [How it works](#how-it-works), then [Manifests](#manifests). Here
 1. **Bump.** Every day, the [Bump workflow](.github/workflows/hcc-fullsend-updater-bump.yml) checks the latest fullsend release. Once that release is 3 days old, it opens a pull request for each manifest that is behind, which moves the manifest's pin (`fullsend_ref`). It also posts a **dry-run**: what `fullsend repos install` would do, with nothing written.
 2. **Analyze.** The [Analyze workflow](.github/workflows/hcc-fullsend-updater-analysis.yml) gives the release notes, the manifest and the dry-run to a model. The model comments what the release requires in the manifest, what will change, and which new options it brings.
 3. **Merge.** The pull request is reviewed, fixed if needed, and merged. A change that you make to a manifest yourself joins here.
-4. **Install.** The merge starts the [Install workflow](.github/workflows/hcc-fullsend-updater-install.yml). It runs `fullsend repos install` on each repository whose settings changed, which opens or updates a pull request there. It then comments on that pull request what it changes and what to check before merging. At the first install of a repository, it also opens a pull request here that records the repository's `trace_context` in the manifest.
-5. **Adopt.** Each repository approves and merges that pull request, with the help of the comment of step 4. It now runs the new setup.
+4. **Install.** The merge starts the [Install workflow](.github/workflows/hcc-fullsend-updater-install.yml). It runs `fullsend repos install` on each repository whose settings changed, which opens or updates a pull request there. It then comments on that pull request what it changes and what to check before merging. At the first install of a repository, it also opens a pull request here that records the repository's `trace_context` in the manifest. When the AI guidance is on, it then gives the code of the repository to a model, and comments whether something should change before the merge.
+5. **Adopt.** Each repository approves and merges that pull request, with the help of the comments of step 4. It now runs the new setup.
 
 Steps 3 and 5 are done by people or by agents. No workflow here approves or merges a pull request: each repository decides how its pull requests are approved and merged.
 
@@ -61,7 +62,7 @@ A manifest is a YAML file in [`manifests/`](manifests). It lists repositories an
 | Manifest | Lists | Reviewed by |
 |---|---|---|
 | [`hcc-experience-ui.yaml`](manifests/hcc-experience-ui.yaml) | The repositories of the Experience UI team | `@RedHatInsights/experience-ui-committers`, `@gwenneg` |
-| [`hcc-fullsend.yaml`](manifests/hcc-fullsend.yaml) | This repository. It runs the agent of step 2. It also runs fullsend's review agent when a pull request gets the `ready-for-review` label, or when a person comments `/fs-review`. | `@RedHatInsights/integrations-admins` |
+| [`hcc-fullsend.yaml`](manifests/hcc-fullsend.yaml) | This repository. It runs the agents of steps 2 and 4. It also runs fullsend's review agent when a pull request gets the `ready-for-review` label, or when a person comments `/fs-review`. | `@RedHatInsights/integrations-admins` |
 | [`hcc-integrations.yaml`](manifests/hcc-integrations.yaml) | The repositories of the HCC Integrations team | `@RedHatInsights/integrations-committers` |
 
 ```yaml

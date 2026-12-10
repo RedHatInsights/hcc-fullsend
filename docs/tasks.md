@@ -2,7 +2,7 @@
 
 How to do each thing, step by step. For the big picture, read [How it works](../README.md#how-it-works) first.
 
-[Review a bump pull request](#review-a-bump-pull-request) · [Change a setting](#change-a-setting) · [Add a repository](#add-a-repository) · [Add a manifest](#add-a-manifest) · [Run the Install workflow by hand](#run-the-install-workflow-by-hand) · [Run, skip or pause a bump](#run-skip-or-pause-a-bump) · [Use the CLI on your machine](#use-the-cli-on-your-machine)
+[Review a bump pull request](#review-a-bump-pull-request) · [Change a setting](#change-a-setting) · [Add a repository](#add-a-repository) · [Add a manifest](#add-a-manifest) · [Run the Install workflow by hand](#run-the-install-workflow-by-hand) · [Run, skip or pause a bump](#run-skip-or-pause-a-bump) · [Turn on, try or pause the AI guidance](#turn-on-try-or-pause-the-ai-guidance) · [Use the CLI on your machine](#use-the-cli-on-your-machine)
 
 ## Review a bump pull request
 
@@ -25,7 +25,7 @@ Then:
 1. **Read the analysis, even when the dry-run passed.** A dry-run cannot tell a change of behavior from a valid configuration.
 2. **Fix the manifest if needed.** Push to the branch, and mark a draft ready when it is fixed. Each push gets a new analysis, as a new comment.
 3. **Merge.** The Install workflow starts. Its run summary lists the repositories and shows the log of each install.
-4. **Each repository merges its pull request**, the way it approves and merges any other.
+4. **Each repository merges its pull request**, the way it approves and merges any other. It has a review guide there, and AI guidance when that is [turned on](#turn-on-try-or-pause-the-ai-guidance).
 
 Good to know:
 
@@ -89,7 +89,7 @@ gh workflow run hcc-fullsend-updater-install.yml \
 | `manifest` | empty: all manifests | The manifest to apply, such as `manifests/hcc-integrations.yaml`. |
 | `repos` | empty: every repository of the manifest | Only these repositories: `owner/name`, separated by commas. |
 | `update_unmanaged` | `true` | Also update the fullsend files that install does not manage. See [Install in detail](reference.md#install-in-detail). |
-| `dry_run` | `false` | Run `fullsend repos install --dry-run`, print the other edits, write nothing. |
+| `dry_run` | `false` | Run `fullsend repos install --dry-run`, print the other edits, write nothing. Also shows the [AI guidance](#turn-on-try-or-pause-the-ai-guidance) in the run summary. |
 
 Run it from `main`: the environments that hold the App keys accept no other branch.
 
@@ -116,6 +116,24 @@ The Bump workflow runs every day at 13:00 UTC. It proposes the latest release on
 - **Skip one release:** close its bump pull request without merging. That release is not proposed again for this manifest. The next release gets a new pull request.
 - **Take a skipped release after all:** move `fullsend_ref` yourself in a pull request.
 - **Pause the daily check:** set the `HCC_FULLSEND_UPDATER_ENABLED` variable to something other than `true`. Manual runs still work, and merged manifest changes are still installed.
+
+## Turn on, try or pause the AI guidance
+
+The Install workflow can comment AI guidance on the pull requests that install opens in the repositories: what to change before the merge, from the code of the repository. [The AI guidance](reference.md#the-ai-guidance) says how.
+
+- **Try it first.** A [dry run of Install](#run-the-install-workflow-by-hand) shows the guidance of the open install pull requests of its repositories in the run summary, and posts nothing. It does so even when the guidance is not turned on.
+
+  ```bash
+  # Dry run on one repository. Writes and posts nothing.
+  gh workflow run hcc-fullsend-updater-install.yml \
+    -f manifest=manifests/hcc-integrations.yaml \
+    -f repos=RedHatInsights/pdf-generator \
+    -f dry_run=true
+  ```
+
+- **Turn it on:** set the `HCC_FULLSEND_UPDATER_GUIDANCE_ENABLED` variable to `true`. Each Install run that is not a dry run then posts guidance on the open install pull requests of its repositories, once per head commit. The review guide of an install pull request then says to wait for it, when the repository is public and the commit has no guidance yet.
+- **Pause it:** set the variable to something other than `true`. Dry runs still show the guidance.
+- **A commit pushed later** gets guidance only from a later Install run that takes its repository. To get it now, [run Install by hand](#run-the-install-workflow-by-hand) for that repository.
 
 ## Use the CLI on your machine
 

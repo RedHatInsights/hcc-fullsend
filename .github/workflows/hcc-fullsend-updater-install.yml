@@ -22,6 +22,23 @@
 # After install, the review-guide step comments on the install pull request: what it changes and
 # what to check before merging.
 #
+# Then, when HCC_FULLSEND_UPDATER_GUIDANCE_ENABLED is `true`, a model adds AI guidance to the
+# open install pull requests of the repositories of the run: it reads the repository at the head
+# commit of the pull request, and a comment tells the approvers whether something should change
+# before the merge. One comment per head commit, valid for that commit: a later commit gets
+# guidance only from a later run that takes its repository. guidance-plan (the pull requests whose
+# head commit has no guidance) -> guidance (the agent, through fullsend's reusable dispatch: its
+# pre-script clones the repository) -> guidance-post (one job per pull request, with the install
+# App). A dry run takes the same pull requests, also when the variable is not `true`, and
+# guidance-preview writes the comments to the run summary instead. The agent:
+# .fullsend/agents/hcc-fullsend-updater-guidance.md.
+#
+# The guidance needs this repository installed with fullsend, like the Analyze workflow, with
+# whole run artifacts: guidance-post reads the result from them. fullsend knows no source for
+# these runs, so artifacts.content and every artifacts.by_source entry must be `all`, the
+# default. The guidance job holds no App key. guidance-post holds the key of the install App: it
+# runs no CLI, and reads the result as data.
+#
 # A first install also writes a trace_context block into the manifest, which install needs on its
 # next run. The install job cannot commit to the default branch: it keeps the manifest that install
 # wrote and the repository's key ID as an artifact, the trace-context job checks them, and the
@@ -32,8 +49,8 @@
 # Needs two environments (deployment branches: the default branch only):
 #   - `hcc-fullsend-updater-install`: INSTALL_APP_CLIENT_ID and INSTALL_APP_PRIVATE_KEY of the
 #     hcc-fullsend-updater-install GitHub App: installed on the repositories the manifests list,
-#     with write access to contents, pull requests, workflows, secrets and variables. No other
-#     workflow uses this App.
+#     with write access to contents, pull requests, workflows, secrets and variables. The
+#     guidance-post job uses it too, to comment on the pull requests.
 #   - `hcc-fullsend-updater-bump`: BUMP_APP_CLIENT_ID and BUMP_APP_PRIVATE_KEY of the
 #     hcc-fullsend-updater-bump App, which writes contents and pull requests in this repo only.
 #     The Bump workflow uses it too.
@@ -60,9 +77,17 @@ on:
         type: boolean
         default: true
       dry_run:
-        description: "Run `repos install --dry-run` and print the non-managed edits; write nothing"
+        description: "Run `repos install --dry-run`, print the non-managed edits and show the AI guidance; write nothing"
         type: boolean
         default: false
+
+env:
+  # The review App, which posts the release analysis.
+  ANALYSIS_BOT: ${{ vars.FULLSEND_APP_SET || 'fullsend-ai' }}-review[bot]
+  # A comment of the install App whose last line is this marker, a head commit and `done` or
+  # `failed` is the AI guidance of that commit: post.sh writes it, plan.sh and review-guide.sh
+  # read it.
+  GUIDANCE_MARKER: "hcc-fullsend-updater:guidance:head="
 
 permissions: {}
 
@@ -243,13 +268,14 @@ jobs:
           TAG: ${{ matrix.tag }}
           MANIFEST: ${{ matrix.manifest }}
           UNMANAGED_OUTCOME: ${{ env.UPDATE_UNMANAGED == 'true' && steps.unmanaged.outcome || 'off' }}
-          # The review App, which posts the release analysis.
-          ANALYSIS_BOT: ${{ vars.FULLSEND_APP_SET || 'fullsend-ai' }}-review[bot]
           EVENT_NAME: ${{ github.event_name }}
           SOURCE_REPO: ${{ github.repository }}
           SOURCE_SHA: ${{ github.sha }}
           SOURCE_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          # On when the guidance jobs post: the comment of a public repository then says that AI
+          # guidance follows, unless its commit has it already.
+          GUIDANCE: ${{ vars.HCC_FULLSEND_UPDATER_GUIDANCE_ENABLED }}
         run: .github/scripts/hcc-fullsend-updater-install/review-guide.sh
 
   # Checks what install wrote into the manifests, and builds the manifest of each pull request
@@ -398,3 +424,160 @@ jobs:
           fi
           url=$(gh pr create --head "${branch}" --base "${DEFAULT_BRANCH}" --title "${title}" --body-file "${dir}/body.md")
           echo "Opened ${url}" | tee -a "${GITHUB_STEP_SUMMARY}"
+
+  # The open install pull requests of the repositories of this run, whose head commit has no
+  # guidance yet. Also after a failed leg: the other legs may have opened a pull request.
+  guidance-plan:
+    name: Plan the AI guidance
+    needs: [plan, install]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.matrix != '[]'
+      && (vars.HCC_FULLSEND_UPDATER_GUIDANCE_ENABLED == 'true' || github.event.inputs.dry_run == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      count: ${{ steps.plan.outputs.count }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      rows: ${{ steps.plan.outputs.rows }}
+      fullsend_version: ${{ steps.plan.outputs.fullsend_version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: List the pull requests that need guidance
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REPOS: ${{ needs.plan.outputs.matrix }}
+          # The account of the hcc-fullsend-updater-install App: its name, followed by [bot].
+          INSTALL_APP_BOT: "hcc-fullsend-updater-install[bot]"
+          WORKFLOW_FILE: hcc-fullsend-updater-install.yml
+        run: .github/scripts/hcc-fullsend-updater-guidance/plan.sh
+
+  guidance:
+    name: AI guidance
+    needs: guidance-plan
+    # Also when an install job failed: guidance-plan ran after it.
+    if: >-
+      !cancelled() && needs.guidance-plan.result == 'success' && needs.guidance-plan.outputs.count != '0'
+    # The caller must grant every permission reusable-dispatch.yml declares.
+    permissions:
+      actions: write
+      contents: write
+      id-token: write
+      issues: write
+      packages: read
+      pull-requests: write
+    # The CLI version must match the pin below: plan.sh checks it.
+    uses: fullsend-ai/fullsend/.github/workflows/reusable-dispatch.yml@c34159a7bda2872758778b456b6fb9b9e211bd62  # v0.58.0
+    with:
+      matrix: ${{ needs.guidance-plan.outputs.matrix }}
+      mint_url: ${{ vars.FULLSEND_MINT_URL }}
+      gcp_region: ${{ vars.FULLSEND_GCP_REGION }}
+      fullsend_version: ${{ needs.guidance-plan.outputs.fullsend_version }}
+    secrets:
+      FULLSEND_GCP_WIF_PROVIDER: ${{ secrets.FULLSEND_GCP_WIF_PROVIDER }}
+      FULLSEND_GCP_PROJECT_ID: ${{ secrets.FULLSEND_GCP_PROJECT_ID }}
+      OTEL_EXPORTER_OTLP_TRACES_HEADERS: ${{ secrets.OTEL_EXPORTER_OTLP_TRACES_HEADERS }}
+      OTEL_EXPORTER_OTLP_HEADERS: ${{ secrets.OTEL_EXPORTER_OTLP_HEADERS }}
+
+  # One job per pull request, each with a token for that one repository. Also after a failed run
+  # of the agent: the pull request then gets a note, and its head commit is not tried again.
+  guidance-post:
+    name: Post the AI guidance on ${{ matrix.name }} PR #${{ matrix.pr }}
+    needs: [guidance-plan, guidance]
+    if: >-
+      !cancelled() && needs.guidance-plan.result == 'success' && needs.guidance-plan.outputs.count != '0'
+      && github.event.inputs.dry_run != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: hcc-fullsend-updater-install
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.guidance-plan.outputs.rows) }}
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A run of the agent that failed early leaves no artifact: post.sh then posts the note. When
+      # every run of the agent passed, a missing result is no failure of the agent: post.sh fails.
+      - name: Download the result of the agent
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          ARTIFACT: ${{ matrix.artifact }}
+        run: |
+          gh run download "${RUN_ID}" --repo "${GITHUB_REPOSITORY}" --name "${ARTIFACT}" --dir artifact \
+            || echo "::warning::no artifact ${ARTIFACT}"
+
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: token
+        with:
+          client-id: ${{ vars.INSTALL_APP_CLIENT_ID }}
+          private-key: ${{ secrets.INSTALL_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          # One repository, and only what a comment needs.
+          repositories: ${{ matrix.name }}
+          permission-pull-requests: write
+
+      - name: Comment the guidance
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          REPO: ${{ matrix.repo }}
+          PR: ${{ matrix.pr }}
+          HEAD_SHA: ${{ matrix.head_sha }}
+          MANIFEST: ${{ matrix.manifest }}
+          ARTIFACT_DIR: artifact
+          SOURCE_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          HARNESS_RESULT: ${{ needs.guidance.result }}
+        run: .github/scripts/hcc-fullsend-updater-guidance/post.sh
+
+  # A dry run: the same comments, in the run summary. No environment, no App key.
+  guidance-preview:
+    name: Preview the AI guidance
+    needs: [guidance-plan, guidance]
+    if: >-
+      !cancelled() && needs.guidance-plan.result == 'success' && needs.guidance-plan.outputs.count != '0'
+      && github.event.inputs.dry_run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Write the comments to the run summary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+          ROWS: ${{ needs.guidance-plan.outputs.rows }}
+          SOURCE_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          HARNESS_RESULT: ${{ needs.guidance.result }}
+          DRY_RUN: "true"
+        run: |
+          set -euo pipefail
+          list=$(jq -r '.[] | [.artifact, .repo, .pr, .head_sha, .manifest] | @tsv' <<< "${ROWS}")
+          # The list is read on descriptor 3: the commands in the loop keep their own input.
+          # A pull request whose comment fails does not hide the next ones: the step fails at the end.
+          failed=0
+          while IFS=$'\t' read -r -u 3 artifact REPO PR HEAD_SHA MANIFEST; do
+            gh run download "${RUN_ID}" --repo "${GITHUB_REPOSITORY}" --name "${artifact}" --dir "artifacts/${artifact}" \
+              || echo "::warning::no artifact ${artifact}"
+            REPO="${REPO}" PR="${PR}" HEAD_SHA="${HEAD_SHA}" MANIFEST="${MANIFEST}" \
+              ARTIFACT_DIR="artifacts/${artifact}" .github/scripts/hcc-fullsend-updater-guidance/post.sh || failed=1
+          done 3<<< "${list}"
+          [[ "${failed}" -eq 0 ]]

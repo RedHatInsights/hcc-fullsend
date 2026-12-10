@@ -32,6 +32,9 @@ agents:
     - name: hcc-fullsend-updater
       source: harness/hcc-fullsend-updater.yaml
       model: google-vertex/gemini-3.8-flash
+    - name: hcc-fullsend-updater-guidance
+      source: harness/hcc-fullsend-updater-guidance.yaml
+      model: google-vertex/gemini-3.8-flash
 status_notifications:
     comment:
         start: disabled

@@ -1,0 +1,48 @@
+# Custom agent with no base:. It is dispatched only by the matrix that the guidance-plan job of
+# .github/workflows/hcc-fullsend-updater-install.yml builds for the install pull request of a
+# listed repository, never by an event. `trigger: "false"` is there because fullsend
+# requires a trigger on every harness.
+agent: agents/hcc-fullsend-updater-guidance.md
+# Pinned by digest, like harness/hcc-fullsend-updater.yaml: the Install workflow moves both
+# when the pin of manifests/hcc-fullsend.yaml moves.
+image: ghcr.io/fullsend-ai/fullsend-sandbox@sha256:bbad1fb38a2345a232bf49b6edb24ac63c4210780ea63ea89f820ba328e0dea4
+policy: policies/hcc-fullsend-updater.yaml
+providers:
+    - vertex-ai
+# The Vertex entries are the WIF route, with no key, as in harness/hcc-fullsend-updater.yaml.
+host_files:
+    - src: env/gcp-vertex.env
+      dest: /sandbox/workspace/.env.d/gcp-vertex.env
+      expand: true
+    - src: ${GOOGLE_APPLICATION_CREDENTIALS}
+      dest: /tmp/.gcp-credentials.json
+      optional: true
+    - src: ${GCP_OIDC_TOKEN_FILE}
+      dest: /sandbox/workspace/.gcp-oidc-token
+      optional: true
+# The pre-script runs on the runner. It clones the listed repository at the head commit of the
+# pull request into the agent_input folder, with the diff, the manifest and the release notes.
+# fullsend copies the folder to /sandbox/workspace/agent-input. The folder must exist when the
+# harness loads, so it is committed with a .gitkeep.
+pre_script: scripts/pre-hcc-fullsend-updater-guidance.sh
+agent_input: inputs/hcc-fullsend-updater-guidance
+# The role only names the App whose token the scripts get. Every stage gets a read token, and
+# that token covers this repository only: nothing here can write to the listed repository. The
+# post jobs of the workflow publish the result, with another App.
+role: review
+privilege_levels:
+    default: read
+slug: hcc-fullsend-updater-guidance
+trigger: "false"
+timeout_minutes: 15
+# The agent reads the clone in its input folder, never the checkout.
+readonly_repo: true
+validation_loop:
+    # Checks the schema, then that each cited line is in the clone. On a failure the agent runs
+    # again, with the output of the script.
+    script: scripts/validate-hcc-fullsend-updater-guidance.sh
+    schema: schemas/hcc-fullsend-updater-guidance-result.schema.json
+    max_iterations: 3
+    feedback_mode: append
+    # Fails before the sandbox starts when the validation script cannot run.
+    preflight_check: python3 -c "import jsonschema"
