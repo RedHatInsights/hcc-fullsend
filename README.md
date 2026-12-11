@@ -61,7 +61,7 @@ A manifest is a YAML file in [`manifests/`](manifests). It lists repositories an
 | Manifest | Lists | Reviewed by |
 |---|---|---|
 | [`hcc-experience-ui.yaml`](manifests/hcc-experience-ui.yaml) | The repositories of the Experience UI team | `@RedHatInsights/experience-ui-committers`, `@gwenneg` |
-| [`hcc-fullsend.yaml`](manifests/hcc-fullsend.yaml) | This repository. It runs the agent of step 2. It also runs fullsend's review agent when a pull request gets the `ready-for-review` label, or when a person comments `/fs-review`. | `@RedHatInsights/integrations-admins` |
+| [`hcc-fullsend.yaml`](manifests/hcc-fullsend.yaml) | This repository. It runs the agent of step 2. It also runs fullsend's review agent when a pull request gets the `ready-for-review` label, or when a person comments `/fs-review`. And fullsend's fix agent, which pushes to a pull request when a person comments `/fs-fix`, or when the review agent asks for changes on a pull request with the `fullsend-fix` label. | `@RedHatInsights/integrations-admins` |
 | [`hcc-integrations.yaml`](manifests/hcc-integrations.yaml) | The repositories of the HCC Integrations team | `@RedHatInsights/integrations-committers` |
 
 ```yaml
