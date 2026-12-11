@@ -1,0 +1,108 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "HCC Fullsend Updater Guidance Result",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["status", "summary", "before_merge", "after_merge", "checked", "not_checked"],
+    "properties": {
+        "status": {
+            "type": "string",
+            "enum": ["ok", "error"]
+        },
+        "summary": { "$ref": "#/$defs/line", "minLength": 1, "maxLength": 400 },
+        "before_merge": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["title", "where", "action", "reason", "evidence"],
+                "properties": {
+                    "title": { "$ref": "#/$defs/line", "minLength": 1, "maxLength": 120 },
+                    "where": {
+                        "type": "string",
+                        "enum": ["pull-request", "manifest", "elsewhere"]
+                    },
+                    "action": { "$ref": "#/$defs/line", "minLength": 1, "maxLength": 500 },
+                    "reason": { "$ref": "#/$defs/line", "minLength": 1, "maxLength": 500 },
+                    "snippet": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1200,
+                        "not": { "pattern": "<!--" }
+                    },
+                    "evidence": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 4,
+                        "items": { "$ref": "#/$defs/evidence" }
+                    }
+                }
+            }
+        },
+        "after_merge": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["title", "detail", "evidence"],
+                "properties": {
+                    "title": { "$ref": "#/$defs/line", "minLength": 1, "maxLength": 120 },
+                    "detail": { "$ref": "#/$defs/line", "minLength": 1, "maxLength": 500 },
+                    "evidence": {
+                        "type": "array",
+                        "maxItems": 3,
+                        "items": { "$ref": "#/$defs/evidence" }
+                    }
+                }
+            }
+        },
+        "checked": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["what", "result", "evidence"],
+                "properties": {
+                    "what": { "$ref": "#/$defs/line", "minLength": 1, "maxLength": 200 },
+                    "result": { "$ref": "#/$defs/line", "minLength": 1, "maxLength": 300 },
+                    "evidence": {
+                        "type": "array",
+                        "maxItems": 2,
+                        "items": { "$ref": "#/$defs/evidence" }
+                    }
+                }
+            }
+        },
+        "not_checked": {
+            "type": "array",
+            "maxItems": 8,
+            "items": { "$ref": "#/$defs/line", "minLength": 1, "maxLength": 300 }
+        }
+    },
+    "$defs": {
+        "line": {
+            "description": "One line of prose. No ``` or ~~~ at the start: GitHub would open a code block there.",
+            "$ref": "#/$defs/cited_line",
+            "not": { "pattern": "^ {0,3}(```|~~~)" }
+        },
+        "cited_line": {
+            "description": "One line of text: no line break anywhere, also at the end. No HTML comment: the comment ends with a marker that is one.",
+            "type": "string",
+            "not": { "pattern": "<!--|[\\r\\n]" }
+        },
+        "evidence": {
+            "description": "One line of a file of the repository, at the head commit of the pull request.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "line", "text"],
+            "properties": {
+                "path": { "$ref": "#/$defs/cited_line", "minLength": 1, "maxLength": 200 },
+                "line": { "type": "integer", "minimum": 1 },
+                "text": { "$ref": "#/$defs/cited_line", "minLength": 1, "maxLength": 200 }
+            }
+        }
+    }
+}

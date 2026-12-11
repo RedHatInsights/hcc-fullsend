@@ -59,6 +59,9 @@ github:
           - name: hcc-fullsend-updater
             model: google-vertex/gemini-3.8-flash
             source: harness/hcc-fullsend-updater.yaml
+          - name: hcc-fullsend-updater-guidance
+            model: google-vertex/gemini-3.8-flash
+            source: harness/hcc-fullsend-updater-guidance.yaml
         inference:
           project: firefly-868139
           region: global

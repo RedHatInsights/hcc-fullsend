@@ -14,7 +14,9 @@
 # Env: REPO, TAG, MANIFEST, GH_TOKEN (token for REPO), APP_BOT (login of the install App), RUN_URL,
 # UNMANAGED_OUTCOME (outcome of the update of the non-managed files, or `off`), SOURCE_REPO,
 # SOURCE_SHA, SOURCE_TOKEN (read token for this repository), EVENT_NAME, ANALYSIS_BOT (login of the
-# App that posts the release analysis).
+# App that posts the release analysis), GUIDANCE (`true` when the AI guidance is on: the comment
+# of a public repository then says that AI guidance follows, unless its commit has it already),
+# GUIDANCE_MARKER (the marker that ends a guidance comment; needed when GUIDANCE is `true`).
 # For tests: PRS (pull request numbers, comma-separated) skips the search, and DRY_RUN=true prints
 # the comment instead of posting it.
 set -euo pipefail
@@ -24,6 +26,7 @@ RUN_URL="${RUN_URL:-}"
 UNMANAGED_OUTCOME="${UNMANAGED_OUTCOME:-off}"
 SOURCE_REPO="${SOURCE_REPO:-}" SOURCE_SHA="${SOURCE_SHA:-}" SOURCE_TOKEN="${SOURCE_TOKEN:-}"
 EVENT_NAME="${EVENT_NAME:-}" ANALYSIS_BOT="${ANALYSIS_BOT:-}"
+GUIDANCE="${GUIDANCE:-}"
 DRY_RUN="${DRY_RUN:-false}"
 source_repo="${SOURCE_REPO:-RedHatInsights/hcc-fullsend}"
 summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
@@ -81,7 +84,7 @@ has_references() {
   if ! html=$(jq -Rs --arg repo "${REPO}" '{text: ., mode: "gfm", context: $repo}' | gh api markdown --input - 2> /dev/null); then
     return 2
   fi
-  grep -qiE 'class="[^"]*(user-mention|team-mention|issue-link)|href="https?://(www\.)?github\.com/[^"]*/(issues|pull|discussions)/[0-9]' <<< "${html}"
+  grep -qiE 'class="[^"]*(user-mention|team-mention|issue-link)|href="https?://(www\.)?github\.com/[^/"]+/[^/"]+/(issues|pull|discussions)/[0-9]' <<< "${html}"
 }
 
 # File $1 with its fullsend pins blanked, to tell a pin move from a real change. A pin is a hash or
@@ -354,6 +357,10 @@ compose() {
     printf -- '- **Check the fullsend files that install does not manage.** This run had `update_unmanaged` off, so it did not update them: the pins of fullsend in hand-written workflows, and the base of local agent harnesses. Check that they pin `%s`.\n' "${to}"
   fi
   [[ ${#missing[@]} -eq 0 ]] || printf '%s\n' "${missing[@]}"
+  # The AI guidance reads public repositories only, and comments once per head commit.
+  if [[ "${GUIDANCE}" == true && "${guided}" == false && "$(jq -r '.base.repo.private' <<< "${pr_json}")" == false ]]; then
+    printf -- '- **Wait for the AI guidance.** A second comment follows later in this run: a model reads this repository at this commit, and says whether something should change before the merge.\n'
+  fi
   if [[ ${#look[@]} -gt 0 && "${all_new}" == true && ${pins} -eq 0 ]]; then
     printf -- '- **Every file is new:** check the triggers and permissions of the workflows in **Files**.\n'
   elif [[ ${#look[@]} -gt 0 ]]; then
@@ -438,6 +445,14 @@ for pr in "${prs[@]}"; do
       echo "- \`${REPO}\`: PR #${pr} already has a review guide for ${head_sha:0:7} (${state}, ${quoted})" >> "${summary}"
       continue
     fi
+  fi
+
+  # Whether the AI guidance has already commented on this head commit, as plan.sh reads it.
+  guided=false
+  if [[ "${GUIDANCE}" == true ]]; then
+    guided=$(gh api --paginate "repos/${REPO}/issues/${pr}/comments" \
+      | jq -s --arg bot "${APP_BOT}" --arg re "(^|\n)<!-- ${GUIDANCE_MARKER}${head_sha} [a-z]+ -->\\s*\$" \
+          '[.[][] | select(.user.login == $bot) | select(.body | test($re))] | length > 0')
   fi
 
   # The default branch now: a file there survives the merge, even if this branch lacks it.
