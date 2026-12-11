@@ -243,6 +243,12 @@ github:
               query: 'labels = "repo:RedHatInsights/platform-notifications-ui" AND statusCategory != Done ORDER BY updated DESC'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-1309938239
+        trace_context:
+          installation_id: 6e38e846eb70f79fe607b290b3af0446
+          signing_key:
+            secret: FULLSEND_TRACE_SIGNING_KEY
+          verification_keys:
+            active: F8+jfnwSJO5xGD00wnLIuIj8ujr0uCla7yZcq8lNfKA=
     - name: RedHatInsights/scheduler
       config:
         tracker:
