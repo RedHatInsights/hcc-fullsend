@@ -97,7 +97,7 @@ defaults:
             - "70121:01d9785e-f5f4-4695-a977-eddcc95a2223"
         labels: allowlist
 github:
-  fullsend_ref: v0.58.0
+  fullsend_ref: v0.59.0
   repos:
     - name: RedHatInsights/clowder-quarkus-config-source
       config:
