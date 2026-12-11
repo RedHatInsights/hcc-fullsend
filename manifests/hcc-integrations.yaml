@@ -176,6 +176,17 @@ github:
               query: 'labels = "repo:RedHatInsights/notifications-backend" AND statusCategory != Done ORDER BY updated DESC'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-276599389
+    - name: RedHatInsights/notifications-frontend
+      config:
+        tracker:
+          jira:
+            base_url: https://redhat.atlassian.net
+            project: RHCLOUD
+            poll:
+              enabled: true
+              query: 'labels = "repo:RedHatInsights/notifications-frontend" AND statusCategory != Done ORDER BY updated DESC'
+        inference:
+          wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-276600239
     - name: RedHatInsights/notifications-gw
       config:
         tracker:
@@ -215,6 +226,17 @@ github:
             secret: FULLSEND_TRACE_SIGNING_KEY
           verification_keys:
             active: qB2xFBuzSITsfVivYmLXvOL85d7pxe4ul/gc8tON1EY=
+    - name: RedHatInsights/platform-notifications-ui
+      config:
+        tracker:
+          jira:
+            base_url: https://redhat.atlassian.net
+            project: RHCLOUD
+            poll:
+              enabled: true
+              query: 'labels = "repo:RedHatInsights/platform-notifications-ui" AND statusCategory != Done ORDER BY updated DESC'
+        inference:
+          wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-1309938239
     - name: RedHatInsights/scheduler
       config:
         tracker:
@@ -270,3 +292,25 @@ github:
               query: 'labels = "repo:RedHatInsights/sources-superkey-worker" AND statusCategory != Done ORDER BY updated DESC'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-334197506
+    - name: RedHatInsights/sources-ui
+      config:
+        tracker:
+          jira:
+            base_url: https://redhat.atlassian.net
+            project: RHCLOUD
+            poll:
+              enabled: true
+              query: 'labels = "repo:RedHatInsights/sources-ui" AND statusCategory != Done ORDER BY updated DESC'
+        inference:
+          wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-152484727
+    - name: RedHatInsights/user-preferences-frontend
+      config:
+        tracker:
+          jira:
+            base_url: https://redhat.atlassian.net
+            project: RHCLOUD
+            poll:
+              enabled: true
+              query: 'labels = "repo:RedHatInsights/user-preferences-frontend" AND statusCategory != Done ORDER BY updated DESC'
+        inference:
+          wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-244825177
