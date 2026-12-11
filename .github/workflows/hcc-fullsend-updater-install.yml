@@ -206,6 +206,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: manifest-change-${{ matrix.name }}
+          # A re-run deletes the artifact of the earlier attempt. Two artifacts of one name: the
+          # download keeps the one with the highest ID, which can be the earlier attempt's.
+          overwrite: true
           path: ${{ runner.temp }}/manifest-change/
           if-no-files-found: error
           retention-days: 1
@@ -295,6 +298,8 @@ jobs:
         if: ${{ !cancelled() && steps.check.outputs.matrix != '' && steps.check.outputs.matrix != '[]' }}
         with:
           name: trace-context
+          # As for the manifest-change artifacts.
+          overwrite: true
           path: ${{ runner.temp }}/result/
           if-no-files-found: error
           retention-days: 1
