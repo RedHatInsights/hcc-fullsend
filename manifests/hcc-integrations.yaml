@@ -187,6 +187,12 @@ github:
               query: 'labels = "repo:RedHatInsights/notifications-frontend" AND statusCategory != Done ORDER BY updated DESC'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-276600239
+        trace_context:
+          installation_id: c8f74ef74c0cc3f8b0c96bc483f238ec
+          signing_key:
+            secret: FULLSEND_TRACE_SIGNING_KEY
+          verification_keys:
+            active: Sh2BArrBBI/JNF3QDuvzzkJWoUc165rV2WnuoIm5v2g=
     - name: RedHatInsights/notifications-gw
       config:
         tracker:
@@ -303,6 +309,12 @@ github:
               query: 'labels = "repo:RedHatInsights/sources-ui" AND statusCategory != Done ORDER BY updated DESC'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-152484727
+        trace_context:
+          installation_id: 098222ee3917db2e5e0fea3ab0fcd9c0
+          signing_key:
+            secret: FULLSEND_TRACE_SIGNING_KEY
+          verification_keys:
+            active: Sws1UrkuNdhcAcQgebHYlCEsMv6FHe7bzlu5YeWg5kE=
     - name: RedHatInsights/user-preferences-frontend
       config:
         tracker:
@@ -314,3 +326,9 @@ github:
               query: 'labels = "repo:RedHatInsights/user-preferences-frontend" AND statusCategory != Done ORDER BY updated DESC'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-244825177
+        trace_context:
+          installation_id: dcea3902604f3c2b421c1a962be50359
+          signing_key:
+            secret: FULLSEND_TRACE_SIGNING_KEY
+          verification_keys:
+            active: APV4GiKQeQyxpiAUBur3ERArakHRsE6f0+OmsIxV8h8=
