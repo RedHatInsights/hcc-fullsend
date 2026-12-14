@@ -107,7 +107,7 @@ github:
             project: RHCLOUD
             poll:
               enabled: true
-              query: 'labels = "repo:RedHatInsights/clowder-quarkus-config-source" AND statusCategory != Done ORDER BY updated DESC'
+              query: 'labels = "repo:RedHatInsights/clowder-quarkus-config-source" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-348004728
     - name: RedHatInsights/export-service-go
@@ -118,7 +118,7 @@ github:
             project: RHCLOUD
             poll:
               enabled: true
-              query: 'labels = "repo:RedHatInsights/export-service-go" AND statusCategory != Done ORDER BY updated DESC'
+              query: 'labels = "repo:RedHatInsights/export-service-go" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-480897292
     - name: RedHatInsights/insights-ingress-go
@@ -129,7 +129,7 @@ github:
             project: RHCLOUD
             poll:
               enabled: true
-              query: 'labels = "repo:RedHatInsights/insights-ingress-go" AND statusCategory != Done ORDER BY updated DESC'
+              query: 'labels = "repo:RedHatInsights/insights-ingress-go" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-186664176
     - name: RedHatInsights/insights-schemas-java
@@ -140,7 +140,7 @@ github:
             project: RHCLOUD
             poll:
               enabled: true
-              query: 'labels = "repo:RedHatInsights/insights-schemas-java" AND statusCategory != Done ORDER BY updated DESC'
+              query: 'labels = "repo:RedHatInsights/insights-schemas-java" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-340128700
     - name: RedHatInsights/insights-storage-broker
@@ -151,7 +151,7 @@ github:
             project: RHCLOUD
             poll:
               enabled: true
-              query: 'labels = "repo:RedHatInsights/insights-storage-broker" AND statusCategory != Done ORDER BY updated DESC'
+              query: 'labels = "repo:RedHatInsights/insights-storage-broker" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-203655311
     - name: RedHatInsights/konflux-pipelines
@@ -162,7 +162,7 @@ github:
             project: RHCLOUD
             poll:
               enabled: true
-              query: 'labels = "repo:RedHatInsights/konflux-pipelines" AND statusCategory != Done ORDER BY updated DESC'
+              query: 'labels = "repo:RedHatInsights/konflux-pipelines" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-898719150
     - name: RedHatInsights/notifications-backend
@@ -173,7 +173,7 @@ github:
             project: RHCLOUD
             poll:
               enabled: true
-              query: 'labels = "repo:RedHatInsights/notifications-backend" AND statusCategory != Done ORDER BY updated DESC'
+              query: 'labels = "repo:RedHatInsights/notifications-backend" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-276599389
     - name: RedHatInsights/notifications-frontend
@@ -184,7 +184,7 @@ github:
             project: RHCLOUD
             poll:
               enabled: true
-              query: 'labels = "repo:RedHatInsights/notifications-frontend" AND statusCategory != Done ORDER BY updated DESC'
+              query: 'labels = "repo:RedHatInsights/notifications-frontend" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-276600239
         trace_context:
@@ -201,7 +201,7 @@ github:
             project: RHCLOUD
             poll:
               enabled: true
-              query: 'labels = "repo:RedHatInsights/notifications-gw" AND statusCategory != Done ORDER BY updated DESC'
+              query: 'labels = "repo:RedHatInsights/notifications-gw" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-321407091
     - name: RedHatInsights/payload-tracker-go
@@ -212,7 +212,7 @@ github:
             project: RHCLOUD
             poll:
               enabled: true
-              query: 'labels = "repo:RedHatInsights/payload-tracker-go" AND statusCategory != Done ORDER BY updated DESC'
+              query: 'labels = "repo:RedHatInsights/payload-tracker-go" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-388556583
     - name: RedHatInsights/pdf-generator
@@ -223,7 +223,7 @@ github:
             project: RHCLOUD
             poll:
               enabled: true
-              query: 'labels = "repo:RedHatInsights/pdf-generator" AND statusCategory != Done ORDER BY updated DESC'
+              query: 'labels = "repo:RedHatInsights/pdf-generator" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-454305476
         trace_context:
@@ -240,7 +240,7 @@ github:
             project: RHCLOUD
             poll:
               enabled: true
-              query: 'labels = "repo:RedHatInsights/platform-notifications-ui" AND statusCategory != Done ORDER BY updated DESC'
+              query: 'labels = "repo:RedHatInsights/platform-notifications-ui" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-1309938239
         trace_context:
@@ -257,7 +257,7 @@ github:
             project: RHCLOUD
             poll:
               enabled: true
-              query: 'labels = "repo:RedHatInsights/scheduler" AND statusCategory != Done ORDER BY updated DESC'
+              query: 'labels = "repo:RedHatInsights/scheduler" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-1084496044
     - name: RedHatInsights/scheduler-ui
@@ -268,7 +268,7 @@ github:
             project: RHCLOUD
             poll:
               enabled: true
-              query: 'labels = "repo:RedHatInsights/scheduler-ui" AND statusCategory != Done ORDER BY updated DESC'
+              query: 'labels = "repo:RedHatInsights/scheduler-ui" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-1205670487
         trace_context:
@@ -285,7 +285,7 @@ github:
             project: RHCLOUD
             poll:
               enabled: true
-              query: 'labels = "repo:RedHatInsights/sources-api-go" AND statusCategory != Done ORDER BY updated DESC'
+              query: 'labels = "repo:RedHatInsights/sources-api-go" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-376633085
     - name: RedHatInsights/sources-monitor-go
@@ -296,7 +296,7 @@ github:
             project: RHCLOUD
             poll:
               enabled: true
-              query: 'labels = "repo:RedHatInsights/sources-monitor-go" AND statusCategory != Done ORDER BY updated DESC'
+              query: 'labels = "repo:RedHatInsights/sources-monitor-go" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-400843824
     - name: RedHatInsights/sources-superkey-worker
@@ -307,7 +307,7 @@ github:
             project: RHCLOUD
             poll:
               enabled: true
-              query: 'labels = "repo:RedHatInsights/sources-superkey-worker" AND statusCategory != Done ORDER BY updated DESC'
+              query: 'labels = "repo:RedHatInsights/sources-superkey-worker" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-334197506
     - name: RedHatInsights/sources-ui
@@ -318,7 +318,7 @@ github:
             project: RHCLOUD
             poll:
               enabled: true
-              query: 'labels = "repo:RedHatInsights/sources-ui" AND statusCategory != Done ORDER BY updated DESC'
+              query: 'labels = "repo:RedHatInsights/sources-ui" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-152484727
         trace_context:
@@ -335,7 +335,7 @@ github:
             project: RHCLOUD
             poll:
               enabled: true
-              query: 'labels = "repo:RedHatInsights/user-preferences-frontend" AND statusCategory != Done ORDER BY updated DESC'
+              query: 'labels = "repo:RedHatInsights/user-preferences-frontend" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-244825177
         trace_context:
