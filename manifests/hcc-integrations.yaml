@@ -271,6 +271,12 @@ github:
               query: 'labels = "repo:RedHatInsights/scheduler-ui" AND statusCategory != Done ORDER BY updated DESC'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-1205670487
+        trace_context:
+          installation_id: 8c57ba05745b02af4432946a9ade887d
+          signing_key:
+            secret: FULLSEND_TRACE_SIGNING_KEY
+          verification_keys:
+            active: IUr9jfyxEHeIe1VWEfFQf1A5xwf/YzJ8CngQ3vb4yq0=
     - name: RedHatInsights/sources-api-go
       config:
         tracker:
