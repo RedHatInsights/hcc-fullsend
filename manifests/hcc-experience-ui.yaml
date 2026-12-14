@@ -81,7 +81,7 @@ github:
             project: RHCLOUD
             poll:
               enabled: true
-              query: 'labels = "repo:RedHatInsights/api-frontend" AND statusCategory != Done ORDER BY updated DESC'
+              query: 'labels = "repo:RedHatInsights/api-frontend" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-197405739
         trace_context:
