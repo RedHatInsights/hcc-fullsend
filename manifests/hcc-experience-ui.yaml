@@ -71,7 +71,7 @@ defaults:
       project: firefly-868139
       region: global
 github:
-  fullsend_ref: v0.58.0
+  fullsend_ref: v0.59.0
   repos:
     - name: RedHatInsights/api-frontend
       config:
@@ -81,7 +81,7 @@ github:
             project: RHCLOUD
             poll:
               enabled: true
-              query: 'labels = "repo:RedHatInsights/api-frontend" AND statusCategory != Done ORDER BY updated DESC'
+              query: 'labels = "repo:RedHatInsights/api-frontend" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-197405739
         trace_context:
