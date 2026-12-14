@@ -22,6 +22,7 @@ github:
         version: "1"
         runtime: pi
         roles:
+          - triage
           - coder
           - review
           - fix
@@ -33,7 +34,8 @@ github:
             completion: disabled
         agents:
           - name: triage
-            enabled: false
+            enabled: true
+            model: google-vertex/gemini-3.8-flash
           - name: code
             enabled: true
             model: google-vertex/gemini-3.8-flash
