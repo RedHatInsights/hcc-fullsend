@@ -3,12 +3,19 @@
 version: "1"
 runtime: pi
 roles:
+    - coder
     - review
+    - fix
 agents:
     - name: triage
       enabled: false
     - name: code
-      enabled: false
+      enabled: true
+      model: google-vertex/gemini-3.8-flash
+      harness:
+        env:
+            runner:
+                GITHUB_SIGNED_COMMITS: "true"
     - name: review
       enabled: true
       model: google-vertex/gemini-3.8-flash
@@ -24,7 +31,12 @@ agents:
           && (event.entity.kind == "change_proposal"
               || has(event.entity.linked_change_proposal)))
     - name: fix
-      enabled: false
+      enabled: true
+      model: google-vertex/gemini-3.8-flash
+      harness:
+        env:
+            runner:
+                GITHUB_SIGNED_COMMITS: "true"
     - name: retro
       enabled: false
     - name: prioritize
