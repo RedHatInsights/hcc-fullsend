@@ -2,6 +2,7 @@
 
 **One place to configure [fullsend](https://fullsend.sh) on the HCC repositories, and to keep it up to date.**
 
+[![fullsend release pinned by the hcc-access-and-management manifest](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2FRedHatInsights%2Fhcc-fullsend%2Fmain%2Fmanifests%2Fhcc-access-and-management.yaml&query=%24.github.fullsend_ref&label=fullsend%20in%20hcc-access-and-management&color=0969da)](manifests/hcc-access-and-management.yaml)
 [![fullsend release pinned by the hcc-experience-ui manifest](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2FRedHatInsights%2Fhcc-fullsend%2Fmain%2Fmanifests%2Fhcc-experience-ui.yaml&query=%24.github.fullsend_ref&label=fullsend%20in%20hcc-experience-ui&color=0969da)](manifests/hcc-experience-ui.yaml)
 [![fullsend release pinned by the hcc-fullsend manifest](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2FRedHatInsights%2Fhcc-fullsend%2Fmain%2Fmanifests%2Fhcc-fullsend.yaml&query=%24.github.fullsend_ref&label=fullsend%20in%20hcc-fullsend&color=0969da)](manifests/hcc-fullsend.yaml)
 [![fullsend release pinned by the hcc-integrations manifest](https://img.shields.io/badge/dynamic/yaml?url=https%3A%2F%2Fraw.githubusercontent.com%2FRedHatInsights%2Fhcc-fullsend%2Fmain%2Fmanifests%2Fhcc-integrations.yaml&query=%24.github.fullsend_ref&label=fullsend%20in%20hcc-integrations&color=0969da)](manifests/hcc-integrations.yaml)
@@ -60,6 +61,7 @@ A manifest is a YAML file in [`manifests/`](manifests). It lists repositories an
 
 | Manifest | Lists | Reviewed by |
 |---|---|---|
+| [`hcc-access-and-management.yaml`](manifests/hcc-access-and-management.yaml) | The repositories of the Access & Management team | `@RedHatInsights/crc-access-and-management-committers` |
 | [`hcc-experience-ui.yaml`](manifests/hcc-experience-ui.yaml) | The repositories of the Experience UI team | `@RedHatInsights/experience-ui-committers`, `@gwenneg` |
 | [`hcc-fullsend.yaml`](manifests/hcc-fullsend.yaml) | This repository. It runs the agent of step 2, and fullsend's triage (`/fs-triage`), code (`/fs-code`), review (`/fs-review`) and fix (`/fs-fix`) agents. | `@RedHatInsights/integrations-admins` |
 | [`hcc-integrations.yaml`](manifests/hcc-integrations.yaml) | The repositories of the HCC Integrations team | `@RedHatInsights/integrations-committers` |

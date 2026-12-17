@@ -175,6 +175,7 @@ When you edit the workflows, keep these in step:
 ```text
 .
 ├── manifests/                               the files you edit
+│   ├── hcc-access-and-management.yaml
 │   ├── hcc-experience-ui.yaml
 │   ├── hcc-fullsend.yaml
 │   └── hcc-integrations.yaml
