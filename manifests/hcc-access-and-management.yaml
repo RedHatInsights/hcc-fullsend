@@ -15,7 +15,6 @@ defaults:
       - fix
     agents:
       - name: triage
-        source: harness/triage.yaml
         model: google-vertex/gemini-3.8-flash
         harness:
           overlays:
@@ -28,7 +27,6 @@ defaults:
                   TRIAGE_AUTO_CODE: "off"
                   TRIAGE_AUTO_CODE_CATEGORIES: ""
       - name: code
-        source: harness/code.yaml
         model: google-vertex/gemini-3.8-flash
         harness:
           env:
@@ -112,6 +110,18 @@ github:
               query: 'labels = "repo:RedHatInsights/entitlements-config" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-253605679
+    - name: RedHatInsights/fabric-access-ai-dev
+      config:
+        tracker:
+          jira:
+            base_url: https://redhat.atlassian.net
+            project: RHCLOUD
+            allowed_targets: {}
+            poll:
+              enabled: false
+              query: 'labels = "repo:RedHatInsights/fabric-access-ai-dev" AND statusCategory != Done'
+        inference:
+          wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-1255916670
     - name: RedHatInsights/hermod
       config:
         tracker:
