@@ -1,0 +1,174 @@
+# Fullsend manifest for the HCC Access & Management team.
+# Follow docs/tasks.md for first installs. Jira polling and Jira authorization
+# start disabled until the team configures them.
+version: 1
+defaults:
+  inference:
+    auth: vertex-wif
+  config:
+    version: "1"
+    runtime: pi
+    roles:
+      - triage
+      - coder
+      - review
+      - fix
+    agents:
+      - name: triage
+        source: harness/triage.yaml
+        model: google-vertex/gemini-3.8-flash
+        harness:
+          overlays:
+            - when: 'has(event.source) && event.source.system == "jira"'
+              env:
+                runner:
+                  TRIAGE_AUTO_CODE: "off"
+                  TRIAGE_AUTO_CODE_CATEGORIES: ""
+                sandbox:
+                  TRIAGE_AUTO_CODE: "off"
+                  TRIAGE_AUTO_CODE_CATEGORIES: ""
+      - name: code
+        source: harness/code.yaml
+        model: google-vertex/gemini-3.8-flash
+        harness:
+          env:
+            runner:
+              GITHUB_SIGNED_COMMITS: "true"
+      - name: review
+        model: google-vertex/gemini-3.8-flash
+        trigger: |-
+          (event.entity.kind == "change_proposal"
+            && event.transition.kind == "label_changed"
+            && event.transition.label.name == "ready-for-review"
+            && event.transition.label.action == "added")
+          || (event.transition.kind == "comment_added"
+            && has(event.transition.comment.command)
+            && event.transition.comment.command == "/fs-review"
+            && event.actor.kind == "human"
+            && (event.entity.kind == "change_proposal"
+                || has(event.entity.linked_change_proposal)))
+      - name: fix
+        model: google-vertex/gemini-3.8-flash
+        harness:
+          env:
+            runner:
+              GITHUB_SIGNED_COMMITS: "true"
+    authorization:
+      - provider: jira
+        write: {}
+        triage: {}
+        labels: allowlist
+    inference:
+      project: firefly-868139
+      region: global
+github:
+  fullsend_ref: v0.59.0
+  repos:
+    - name: RedHatInsights/apicast-test-services
+      config:
+        tracker:
+          jira:
+            base_url: https://redhat.atlassian.net
+            project: RHCLOUD
+            allowed_targets: {}
+            poll:
+              enabled: false
+              query: 'labels = "repo:RedHatInsights/apicast-test-services" AND statusCategory != Done'
+        inference:
+          wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-146515308
+    - name: RedHatInsights/cloudwatch-aggregator
+      config:
+        tracker:
+          jira:
+            base_url: https://redhat.atlassian.net
+            project: RHCLOUD
+            allowed_targets: {}
+            poll:
+              enabled: false
+              query: 'labels = "repo:RedHatInsights/cloudwatch-aggregator" AND statusCategory != Done'
+        inference:
+          wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-402588034
+    - name: RedHatInsights/entitlements-api-go
+      config:
+        tracker:
+          jira:
+            base_url: https://redhat.atlassian.net
+            project: RHCLOUD
+            allowed_targets: {}
+            poll:
+              enabled: false
+              query: 'labels = "repo:RedHatInsights/entitlements-api-go" AND statusCategory != Done'
+        inference:
+          wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-186208884
+    - name: RedHatInsights/entitlements-config
+      config:
+        tracker:
+          jira:
+            base_url: https://redhat.atlassian.net
+            project: RHCLOUD
+            allowed_targets: {}
+            poll:
+              enabled: false
+              query: 'labels = "repo:RedHatInsights/entitlements-config" AND statusCategory != Done'
+        inference:
+          wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-253605679
+    - name: RedHatInsights/hermod
+      config:
+        tracker:
+          jira:
+            base_url: https://redhat.atlassian.net
+            project: RHCLOUD
+            allowed_targets: {}
+            poll:
+              enabled: false
+              query: 'labels = "repo:RedHatInsights/hermod" AND statusCategory != Done'
+        inference:
+          wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-313706210
+    - name: RedHatInsights/insights-3scale
+      config:
+        tracker:
+          jira:
+            base_url: https://redhat.atlassian.net
+            project: RHCLOUD
+            allowed_targets: {}
+            poll:
+              enabled: false
+              query: 'labels = "repo:RedHatInsights/insights-3scale" AND statusCategory != Done'
+        inference:
+          wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-134874197
+    - name: RedHatInsights/mbop
+      config:
+        tracker:
+          jira:
+            base_url: https://redhat.atlassian.net
+            project: RHCLOUD
+            allowed_targets: {}
+            poll:
+              enabled: false
+              query: 'labels = "repo:RedHatInsights/mbop" AND statusCategory != Done'
+        inference:
+          wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-385338368
+    - name: RedHatInsights/turnpike
+      config:
+        tracker:
+          jira:
+            base_url: https://redhat.atlassian.net
+            project: RHCLOUD
+            allowed_targets: {}
+            poll:
+              enabled: false
+              query: 'labels = "repo:RedHatInsights/turnpike" AND statusCategory != Done'
+        inference:
+          wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-267847841
+    - name: RedHatInsights/uhc-auth-proxy
+      config:
+        tracker:
+          jira:
+            base_url: https://redhat.atlassian.net
+            project: RHCLOUD
+            allowed_targets: {}
+            poll:
+              enabled: false
+              query: 'labels = "repo:RedHatInsights/uhc-auth-proxy" AND statusCategory != Done'
+        inference:
+          wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-194682830
