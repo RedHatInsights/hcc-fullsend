@@ -74,6 +74,12 @@ github:
               query: 'labels = "repo:RedHatInsights/apicast-test-services" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-146515308
+        trace_context:
+          installation_id: 453ac6f4a791d4ba2b81c1b601ab5f0c
+          signing_key:
+            secret: FULLSEND_TRACE_SIGNING_KEY
+          verification_keys:
+            active: YKWKVODOw0TWEqla48cJ8HcHgPiAyBRq9UvCNSPSDm4=
     - name: RedHatInsights/cloudwatch-aggregator
       config:
         tracker:
