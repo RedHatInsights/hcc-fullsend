@@ -74,6 +74,12 @@ github:
               query: 'labels = "repo:RedHatInsights/apicast-test-services" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-146515308
+        trace_context:
+          installation_id: 453ac6f4a791d4ba2b81c1b601ab5f0c
+          signing_key:
+            secret: FULLSEND_TRACE_SIGNING_KEY
+          verification_keys:
+            active: YKWKVODOw0TWEqla48cJ8HcHgPiAyBRq9UvCNSPSDm4=
     - name: RedHatInsights/cloudwatch-aggregator
       config:
         tracker:
@@ -86,6 +92,12 @@ github:
               query: 'labels = "repo:RedHatInsights/cloudwatch-aggregator" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-402588034
+        trace_context:
+          installation_id: c457b2b3312c8e5e09b41204ede3fd24
+          signing_key:
+            secret: FULLSEND_TRACE_SIGNING_KEY
+          verification_keys:
+            active: IIzCXKKFnqg3hO0OoPkSx7rVUp8exTUiildk5knlDKg=
     - name: RedHatInsights/entitlements-api-go
       config:
         tracker:
@@ -98,6 +110,12 @@ github:
               query: 'labels = "repo:RedHatInsights/entitlements-api-go" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-186208884
+        trace_context:
+          installation_id: a6c72cd63c09387ad3764d1429de6991
+          signing_key:
+            secret: FULLSEND_TRACE_SIGNING_KEY
+          verification_keys:
+            active: k6lXK/UwXU1PHr/v2TqxPy/gd7cYyAgwgzmwldya0bM=
     - name: RedHatInsights/entitlements-config
       config:
         tracker:
@@ -110,6 +128,12 @@ github:
               query: 'labels = "repo:RedHatInsights/entitlements-config" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-253605679
+        trace_context:
+          installation_id: 32735a1aca92f6f992577d2964c0e2ad
+          signing_key:
+            secret: FULLSEND_TRACE_SIGNING_KEY
+          verification_keys:
+            active: v+E0Uy42UUB4FQ1zTDU7jMVPItLqpSlv5ln5cHFzf58=
     - name: RedHatInsights/fabric-access-ai-dev
       config:
         tracker:
@@ -122,6 +146,12 @@ github:
               query: 'labels = "repo:RedHatInsights/fabric-access-ai-dev" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-1255916670
+        trace_context:
+          installation_id: 4b91f3dc6b3498f0337da9ebd5bb0643
+          signing_key:
+            secret: FULLSEND_TRACE_SIGNING_KEY
+          verification_keys:
+            active: ANmp7djqNvqUv3dDy/5Kz8CFM0QSSJZmuErJt7r5jOA=
     - name: RedHatInsights/hermod
       config:
         tracker:
@@ -134,6 +164,12 @@ github:
               query: 'labels = "repo:RedHatInsights/hermod" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-313706210
+        trace_context:
+          installation_id: 85f8bf5a97aa083323f87fe21eaf6a23
+          signing_key:
+            secret: FULLSEND_TRACE_SIGNING_KEY
+          verification_keys:
+            active: KkskAkya9JydSz9n1+axU7OTHm4jOYCa67deJm7mYTo=
     - name: RedHatInsights/insights-3scale
       config:
         tracker:
@@ -146,6 +182,12 @@ github:
               query: 'labels = "repo:RedHatInsights/insights-3scale" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-134874197
+        trace_context:
+          installation_id: f858cc6b2beb728956f4e1619bc2b9f3
+          signing_key:
+            secret: FULLSEND_TRACE_SIGNING_KEY
+          verification_keys:
+            active: dwnyJbWjHNgRXlCFUO78D2u2JXXGJI8x605IVi4dpZk=
     - name: RedHatInsights/mbop
       config:
         tracker:
@@ -158,6 +200,12 @@ github:
               query: 'labels = "repo:RedHatInsights/mbop" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-385338368
+        trace_context:
+          installation_id: 3d92f55c824726467b0ceb179114fe98
+          signing_key:
+            secret: FULLSEND_TRACE_SIGNING_KEY
+          verification_keys:
+            active: Runsq9vRGTHi0PcsQzroCUdq6UZV0GJUi9+iswqG12Y=
     - name: RedHatInsights/turnpike
       config:
         tracker:
@@ -170,6 +218,12 @@ github:
               query: 'labels = "repo:RedHatInsights/turnpike" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-267847841
+        trace_context:
+          installation_id: d0cf586b70a9736e56de092b944e2ee8
+          signing_key:
+            secret: FULLSEND_TRACE_SIGNING_KEY
+          verification_keys:
+            active: UJj3jhx686hTeslYKoZXLhYuJZ9GVPXeN9eIDYKLvqI=
     - name: RedHatInsights/uhc-auth-proxy
       config:
         tracker:
@@ -182,3 +236,9 @@ github:
               query: 'labels = "repo:RedHatInsights/uhc-auth-proxy" AND statusCategory != Done'
         inference:
           wif_provider: projects/275116376890/locations/global/workloadIdentityPools/uie-github-fullsend-inference/providers/gh-repo-194682830
+        trace_context:
+          installation_id: a654bb2464efe3113f035abe114e965e
+          signing_key:
+            secret: FULLSEND_TRACE_SIGNING_KEY
+          verification_keys:
+            active: TieuEHATRyybsL5pvx6cXZozfz/b9DWWyMWi+vvld30=
