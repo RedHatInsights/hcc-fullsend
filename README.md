@@ -61,7 +61,7 @@ A manifest is a YAML file in [`manifests/`](manifests). It lists repositories an
 
 | Manifest | Lists | Reviewed by |
 |---|---|---|
-| [`hcc-access-and-management.yaml`](manifests/hcc-access-and-management.yaml) | The repositories of the Access & Management team | `@RedHatInsights/integrations-admins` |
+| [`hcc-access-and-management.yaml`](manifests/hcc-access-and-management.yaml) | The repositories of the Access & Management team | `@RedHatInsights/crc-access-and-management-admins` |
 | [`hcc-experience-ui.yaml`](manifests/hcc-experience-ui.yaml) | The repositories of the Experience UI team | `@RedHatInsights/experience-ui-committers`, `@gwenneg` |
 | [`hcc-fullsend.yaml`](manifests/hcc-fullsend.yaml) | This repository. It runs the agent of step 2, and fullsend's triage (`/fs-triage`), code (`/fs-code`), review (`/fs-review`) and fix (`/fs-fix`) agents. | `@RedHatInsights/integrations-admins` |
 | [`hcc-integrations.yaml`](manifests/hcc-integrations.yaml) | The repositories of the HCC Integrations team | `@RedHatInsights/integrations-committers` |
